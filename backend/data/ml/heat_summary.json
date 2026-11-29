@@ -1,0 +1,171 @@
+{
+  "city": {
+    "status": "done",
+    "points": 6000,
+    "spatial_blocks": 277,
+    "features": [
+      "ndvi",
+      "ndbi",
+      "mndwi",
+      "dw_trees",
+      "dw_grass",
+      "dw_crops",
+      "dw_built",
+      "dw_bare",
+      "dw_water",
+      "elevation_m"
+    ],
+    "cv_spatial_block_5fold": {
+      "ridge": {
+        "mae": 0.872186,
+        "rmse": 1.12737,
+        "r2": 0.641523
+      },
+      "random_forest": {
+        "mae": 0.830724,
+        "rmse": 1.07401,
+        "r2": 0.675883
+      },
+      "hist_gradient_boosting": {
+        "mae": 0.83637,
+        "rmse": 1.07915,
+        "r2": 0.672776
+      },
+      "mean_baseline": {
+        "mae": 1.4176,
+        "rmse": 1.91078,
+        "r2": -0.00947703
+      },
+      "ndvi_only_linear": {
+        "mae": 1.03592,
+        "rmse": 1.31914,
+        "r2": 0.509811
+      }
+    },
+    "best_model": "random_forest",
+    "best_model_explanation": {
+      "permutation_importance_mae": {
+        "ndbi": {
+          "mean": 0.928623,
+          "std": 0.0237804
+        },
+        "dw_bare": {
+          "mean": 0.200012,
+          "std": 0.00468479
+        },
+        "ndvi": {
+          "mean": 0.175029,
+          "std": 0.00516067
+        },
+        "dw_crops": {
+          "mean": 0.136085,
+          "std": 0.00492386
+        },
+        "mndwi": {
+          "mean": 0.128464,
+          "std": 0.00479291
+        },
+        "dw_built": {
+          "mean": 0.113439,
+          "std": 0.00275717
+        },
+        "dw_water": {
+          "mean": 0.103779,
+          "std": 0.00344043
+        },
+        "elevation_m": {
+          "mean": 0.103418,
+          "std": 0.0029412
+        },
+        "dw_trees": {
+          "mean": 0.0959659,
+          "std": 0.00172387
+        },
+        "dw_grass": {
+          "mean": 0.0723778,
+          "std": 0.00252742
+        }
+      },
+      "shap_mean_abs": null
+    },
+    "ndvi_lst_pearson_r": -0.726658,
+    "ndvi_lst_p": 0.0,
+    "regression": {
+      "columns": [
+        "ndvi",
+        "ndbi",
+        "mndwi",
+        "elevation_m"
+      ],
+      "ndvi_coefficient_c_per_unit": -3.51374,
+      "cooling_c_per_0_1_ndvi": -0.351374,
+      "cooling_ci95_c_per_0_1_ndvi": [
+        -0.667383,
+        -0.00170745
+      ]
+    },
+    "simple_regression_ndvi_only": {
+      "cooling_c_per_0_1_ndvi": -1.33918,
+      "cooling_ci95_c_per_0_1_ndvi": [
+        -1.4359,
+        -1.21825
+      ],
+      "note": "Total association: greener places are also less built-up, so this includes the built-up effect."
+    },
+    "ndvi_ndbi_correlation": -0.910991,
+    "model_based_cooling_c_per_0_1_ndvi": -0.107417,
+    "caveat": "Associational, not causal. NDVI and NDBI are correlated, so 'NDVI +0.1 with NDBI fixed' is a model scenario."
+  },
+  "campus_cells": {
+    "status": "done",
+    "cells": 403,
+    "years": [
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025
+    ],
+    "campus_mean_lst_by_year": {
+      "2014": 41.3708,
+      "2015": 42.1374,
+      "2016": 46.2694,
+      "2017": 41.8085,
+      "2018": 42.3645,
+      "2019": 43.7665,
+      "2020": 37.5826,
+      "2021": 39.8905,
+      "2022": 40.8196,
+      "2023": 41.6913,
+      "2024": 41.5141,
+      "2025": 40.5587
+    },
+    "campus_lst_sen_slope_c_per_year": -0.148982,
+    "cross_section_ndvi_lst_r": -0.454863,
+    "cross_section_p": 5.66785e-22,
+    "panel_fixed_effects": {
+      "lst_change_c_per_0_1_ndvi": -0.36892,
+      "ci95_cell_bootstrap": [
+        -0.471615,
+        -0.273182
+      ],
+      "note": "Two-way fixed effects (cell and year): uses within-cell changes over time and removes campus-wide weather by year."
+    },
+    "zone_mean_lst": {
+      "Z01": 41.248,
+      "Z02": 42.557,
+      "Z03": 42.064,
+      "Z04": 41.454,
+      "Z05": 41.061
+    },
+    "caveat": "Landsat thermal is 100 m native; 50 m cell values are smoothed."
+  },
+  "status": "done"
+}
