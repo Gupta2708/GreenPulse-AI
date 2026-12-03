@@ -7,8 +7,11 @@ The MVP is intentionally CSV-first. It uses exported Google Earth Engine and air
 - Which campus zones have weaker vegetation?
 - Which zones show vegetation decline over time?
 - Which zones have high built-up pressure?
-- What is the recent modeled PM2.5 / PM10 stress near campus?
-- Which zones should be reviewed first for environmental intervention?
+- Where is the campus hottest in summer, and where is vegetation really declining?
+- Which 50 m cells, and which zones, should be greened first, and why?
+- Where should a given number of trees go?
+
+An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). Priority is computed per 50 m cell from four criteria (summer heat, vegetation deficit, confirmed NDVI decline, built-up index) with AHP weights; a zone's priority is the area-weighted mean of its cells. Modelled PM2.5 / PM10 near campus is shown as regional context and does not affect the priority.
 
 ## Study Area
 
@@ -40,6 +43,15 @@ thapar_landsat_historical_zone_ndvi_2014_2025.csv
 openaq_location_5544_measurements.csv
 ```
 
+Decision-engine outputs (written offline by `python -m ml run`, read by the API):
+
+```text
+backend/data/ml/cell_priority.csv
+backend/data/ml/planting_plan.csv
+backend/data/ml/planting_budget_curve.csv
+backend/data/ml/decision_summary.json
+```
+
 Optional frontend GeoJSON:
 
 ```text
@@ -48,7 +60,7 @@ frontend/public/thapar_zones.geojson
 
 ## Main Technical Decision
 
-Use a CSV-first architecture because the current datasets are already exported from Google Earth Engine and API sources as CSV. A database is unnecessary until the dashboard and scoring method are validated.
+Use a CSV-first architecture because the current datasets are already exported from Google Earth Engine and API sources as CSV. The models are trained and validated offline (`backend/ml`); the API only reads their saved outputs, so the running dashboard never re-trains. A database is still unnecessary at campus scale.
 
 ## MVP Boundaries
 
@@ -56,16 +68,15 @@ In scope:
 
 - FastAPI backend
 - React dashboard
-- Zone-wise NDVI and land-cover pressure
-- Historical Sentinel-2 NDVI trend
-- Optional Landsat context
-- Open-Meteo PM2.5 / PM10 chart
-- Explainable environmental priority score
+- Validated models: trend tests, clustering, anomaly detection, NDVI forecast, land-cover classifier, heat-island model
+- AHP-weighted 50 m cell priority with robustness checks, and zone priority as the mean of its cells
+- Planting optimiser for a given number of trees
+- Historical Sentinel-2 NDVI trend and Landsat context
+- Open-Meteo PM2.5 / PM10 as regional context (not a priority criterion)
 - Zone map using GeoJSON if available
 
 Out of scope:
 
-- ML model
 - Deep learning
 - ESP32 sensor integration
 - Drone imagery workflow
@@ -77,4 +88,4 @@ Out of scope:
 
 ## Demo Story
 
-The campus was divided into five analysis zones. GreenPulse AI combines current NDVI, historical vegetation trend, Dynamic World land-cover pressure, and recent PM2.5 / PM10 stress to produce an explainable environmental priority ranking. The MVP shows which zones need review first and why.
+The campus was mapped as 447 cells of 50 m (403 scored) in five analysis zones. GreenPulse AI measures summer heat, vegetation deficit, statistically confirmed NDVI decline and built-up surface for every cell, weights them with AHP, and checks that the ranking holds under 2,000 random weight draws and an independent method (TOPSIS). It shows which cells and zones to green first and why, and where a given number of trees would cool the campus most. Modelled air quality is shown as regional context only.

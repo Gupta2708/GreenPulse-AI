@@ -1,5 +1,8 @@
 # GreenPulse AI — Local Upgrade Report
 
+> **Historical document (upgrade of Oct 2026).** An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). The rule-based 5-zone score, PM stress and priority classes described below no longer exist; see the root README, section *Method*, for the current AHP-weighted 50 m decision engine.
+
+
 Branch `feat/greenpulse-premium-local`, based on `main` @ `4923946`. All changes are local and uncommitted; nothing was pushed or deployed.
 
 ## 1. Starting state

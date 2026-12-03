@@ -1,5 +1,8 @@
 # Codex Prompt — GreenPulse AI MVP Setup
 
+> **Historical document (original MVP build prompt).** An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). The rule-based 5-zone score, PM stress and priority classes described below no longer exist; see the root README, section *Method*, for the current AHP-weighted 50 m decision engine.
+
+
 You are a senior full-stack engineer. Build a complete runnable MVP repository for a project called **GreenPulse AI**.
 
 ## 1. Project Summary

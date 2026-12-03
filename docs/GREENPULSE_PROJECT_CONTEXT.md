@@ -1,5 +1,8 @@
 # GreenPulse AI MVP — Project Context for Codex
 
+> **Historical document (original MVP specification, Oct 2026).** An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). The rule-based 5-zone score, PM stress and priority classes described below no longer exist; see the root README, section *Method*, for the current AHP-weighted 50 m decision engine.
+
+
 ## 1. Project Name
 
 **GreenPulse AI**
@@ -463,8 +466,9 @@ Mention these clearly in dashboard notes and README:
 - Dynamic World is used as a zone-level indicator, not building-level ground truth.
 - Open-Meteo PM values are modeled estimates, not campus sensor measurements.
 - OpenAQ short-range data should not be used for long-term trend or causality.
-- The priority score is explainable and rule-based, not ML-derived.
-- ML will be added later only after creating grid-cell-level training data.
+- The priority is computed per 50 m cell by the AHP-weighted decision engine; AHP weights are expert judgements, so robustness checks (Monte Carlo weights, TOPSIS, equal weights) are reported with it.
+- Cooling estimates are associations from satellite data, not a controlled experiment; planting plans need ground review.
+- Modelled PM2.5 / PM10 is regional context and does not affect the priority.
 
 ## 17. Future Scope
 

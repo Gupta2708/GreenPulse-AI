@@ -172,18 +172,19 @@ The overall ranking is very stable; the exact top-40 membership depends partly
 on method and weights. That is why the plan uses each cell's probability of
 being in the top 40, not a single rank.
 
-**Comparison with the official 5-zone score**
+**Zone ranking** (zone priority = area-weighted mean of its cell priorities)
 
-| Zone | Official rank (endpoint decline, Dynamic World) | New rank (cell-level, measured heat, confirmed decline) | Top-40 cells |
+| Rank | Zone | Zone priority | Top-40 cells |
 |---|---|---|---|
-| Central (Z03) | 3 | **1** | 13 |
-| South-West (Z05) | 2 | 2 | 3 |
-| North-East (Z02) | 5 | **3** | 9 |
-| South-East (Z04) | 4 | 4 | 11 |
-| North-West (Z01) | **1** | **5** | 4 |
+| 1 | Central (Z03) | 50.44 | 13 |
+| 2 | South-West (Z05) | 45.05 | 3 |
+| 3 | North-East (Z02) | 44.20 | 9 |
+| 4 | South-East (Z04) | 40.73 | 11 |
+| 5 | North-West (Z01) | 39.43 | 4 |
 
-- North-West drops from 1st to 5th: its official top rank came mainly from the 2018-vs-2025 NDVI drop, which M1 showed is mostly noise plus the 2024 campus-wide dip.
-- Central rises to 1st: it is the least green, most built-up and second-hottest zone.
+An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). That prototype had ranked North-West first, mainly from its 2018-vs-2025 NDVI drop, which M1 showed is mostly noise plus the 2024 campus-wide dip.
+
+- Central is 1st: it is the least green, most built-up and second-hottest zone.
 - North-East is the **hottest zone in summer** (42.6 °C mean LST) even though it looks greenest in Oct–Dec. A likely explanation is open lawns and grounds that dry out before the monsoon. This is worth checking on the ground; it is the kind of finding a zone-level NDVI score cannot show.
 
 **Planting optimiser (mixed-integer linear programme, scipy / HiGHS)**
@@ -215,31 +216,33 @@ canopy (about 5+ years).
 
 Figures: `15_priority_map.png`, `16_rank_stability_map.png`, `17_planting_plan_map.png`, `18_tree_budget_curve.png`
 
-## Dashboard: ML Intelligence page
+## Dashboard: the decision engine everywhere (Part A, Dec 2026)
 
-New page **ML Intelligence** (sidebar, `#/ml`), clearly labelled experimental and
-separate from the official score:
+The M8 engine is now the only priority in the dashboard (`backend/app/engine.py`
+reads the saved outputs and never re-trains):
 
-- **Key findings**: headline numbers from the saved pipeline run.
-- **Cell-level map** with 7 layers: ML priority, robustness (top-40 probability),
-  real trend (Mann-Kendall), clusters, anomalies, summer heat, planting plan.
-  Clicking a cell shows its full ML profile.
-- **Planting optimiser**: choose 50 / 100 / 200 / 500 / 1,000 trees and see the
-  sites on the map, cooling in planted cells, campus average with 95 % CI, gain
-  over greedy, trees by zone, the site table and a CSV export.
-- **Official vs cell-level zone ranking** with rank changes and the AHP weights.
-- **Model cards** for every module (method, data, validation, baseline, metrics,
-  verdict, limits), including the negative forecast result.
-- **Figure gallery** served by the API.
+- **Overview**: top zone and highest-priority cells; drivers are the four criteria.
+- **Spatial Explorer**: 50 m cell priority is the default layer; the zone layer shows
+  the mean cell priority; model layers (robustness, planting plan, summer heat, real
+  trend, clusters, anomalies) and the indicator layers sit side by side. Clicking a
+  cell shows its full profile.
+- **Zone Comparison** on the four criteria, mean priority and top-40 cells.
+- **Scenario Lab**: four AHP weight sliders recomputed in the browser over the 403
+  cells (ranks, zone means, top-40 overlap, Spearman vs official), labelled
+  hypothetical, plus the planting panel (50 / 100 / 200 / 500 / 1,000 trees, map
+  and CSV).
+- **Models & validation** (`#/models`, replaces the ML Intelligence page; `#/ml`
+  still opens it): key findings, model cards including the negative forecast
+  result, AHP weights and judgements, robustness, figures.
+- Insights, report and exports use the same method; air quality is context only.
 
-Backend (read-only, never re-trains): `GET /api/ml/summary`, `/api/ml/cells`,
-`/api/ml/cells/{cell_id}`, `/api/ml/plan?trees=N`, `/api/ml/figures/{name}`
-(`backend/app/ml_results.py`, `backend/app/ml_routes.py`). The AI Copilot and MCP
-server gained three read-only tools: `get_ml_results`, `get_cell_ml_profile`,
-`get_planting_plan`.
+API: `GET /api/method`, `/api/priority/zones`, `/api/priority/cells`,
+`/api/priority/cells/{cell_id}`, `/api/plan?trees=N`; `/dashboard` serves the engine;
+`/api/ml/summary` and `/api/ml/figures/{name}` remain. The Copilot and MCP tools keep
+their names and are backed by the engine.
 
-Tests: backend `tests/test_ml_api.py`; frontend `src/lib/ml.test.js`,
-`src/components/ml/MLView.test.jsx` (frontend suite: 138 passing).
+Tests: backend `tests/test_engine.py`, `tests/test_api.py`, `tests/test_ml_api.py`;
+frontend `src/lib/analysis.test.js`, `src/lib/ml.test.js`, `src/App.test.jsx`.
 
 ## M5 — Land-cover classifier (Patiala, 3 Dec 2026)
 
@@ -269,8 +272,8 @@ NDVI, radar statistics, texture, ~30 m neighbourhood context). Test points =
 
 ## What this changes in the project story
 
-1. The current endpoint-based decline factor overstates loss (101 vs 30 cells) and is hit by the 2024 campus-wide drop. Proposal: replace it with Sen's slope where Mann-Kendall p < 0.05.
-2. Vegetation change on campus follows spatial strips, not the 5 administrative zones, so cell-level scoring should follow.
+1. The prototype's endpoint-based decline factor overstated loss (101 vs 30 cells) and was hit by the 2024 campus-wide drop. Done: the engine counts decline only where the monthly trend test is significant and the Sen slope is negative.
+2. Vegetation change on campus follows spatial strips, not the 5 administrative zones. Done: priority is scored per 50 m cell.
 3. Dynamic World is not usable at 50 m on campus; our own classifier (M5) is needed.
 
 ## Module status
