@@ -49,6 +49,7 @@ export function buildCopilotContext({
   }
   if (view === "compare" && compareIds.length) context.compare_zone_ids = compareIds.slice(0, 3).map(String);
   if (view === "air-quality" && viewContext.air?.range) context.air_quality_range_hours = viewContext.air.range;
+  if (view === "air-quality" && viewContext.air?.station) context.air_quality_station = viewContext.air.station;
   // The Scenario Lab page always shares its weights; other pages only once they differ from official.
   const modified = Boolean(scenarioWeights) && Boolean(officialWeights) && !scenarioMatchesOfficial(scenarioWeights, officialWeights);
   const shared = view === "scenario" ? scenarioWeights ?? (officialWeights && weightsToPercent(officialWeights)) : modified ? scenarioWeights : null;
@@ -73,6 +74,7 @@ export function contextChips(context, zoneNames = new Map()) {
   }
   if (context.compare_zone_ids?.length) chips.push({ key: "compare", label: `Comparing ${context.compare_zone_ids.join(", ")}` });
   if (context.air_quality_range_hours) chips.push({ key: "range", label: `Range ${context.air_quality_range_hours === 168 ? "7D" : `${context.air_quality_range_hours}H`}` });
+  if (context.air_quality_station) chips.push({ key: "station", label: `Monitor: ${context.air_quality_station}` });
   if (context.scenario_weights) chips.push({ key: "scenario", label: "Scenario weights (hypothetical)", tone: "experimental" });
   return chips;
 }
@@ -95,7 +97,7 @@ export function starterQuestions(context) {
   } else if (page === "trends") {
     specific = ["How has vegetation changed between 2018 and 2025?", "Why are Sentinel-2 and Landsat shown separately?"];
   } else if (page === "air-quality") {
-    specific = ["What is the PM2.5 level in the latest available data?", "Does air quality affect the priority?"];
+    specific = ["How much of the October-November PM2.5 comes from crop fires?", "Have fewer crop fires meant cleaner air?", "Will the air be unhealthy tomorrow?", "Does air quality affect the priority?"];
   } else if (page === "compare") {
     specific = [context.compare_zone_ids?.length >= 2 ? `Compare ${context.compare_zone_ids.join(" and ")}.` : "Compare the North-West and South-West zones.", "Which criterion explains the priority gap?"];
   } else if (page === "scenario") {

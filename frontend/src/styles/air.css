@@ -1,0 +1,129 @@
+/* Air Quality page (live estimate + Part B models). Uses the shared design tokens only, so light and dark both work. */
+
+.air-section {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.air-section + .air-section {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+.air-section .chart-head h3,
+.air-subhead {
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+.air-subhead {
+  margin-bottom: var(--space-2);
+}
+
+.air-section .panel {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.air-note,
+.air-small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.air-note strong {
+  color: var(--text-2);
+}
+
+.air-finding {
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--status-high);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.air-finding--calm {
+  border-left-color: var(--status-low);
+  font-weight: 500;
+}
+
+.air-warning-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.air-warning {
+  align-content: start;
+}
+
+.air-warning__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.air-warning__head h3 {
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+.air-warning__value {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.air-warning__value span {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.air-section .data-table caption {
+  padding-bottom: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+.air-section .table-scroll + .table-scroll {
+  margin-top: var(--space-3);
+}
+
+.air-list {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: var(--space-5);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.air-list + .air-subhead {
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .air-section .section-title__actions {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .air-warning-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .air-finding {
+    font-size: var(--text-sm);
+  }
+}

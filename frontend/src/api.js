@@ -114,6 +114,27 @@ export function mlFigureUrl(name) {
   return `${API_BASE_URL}/api/ml/figures/${encodeURIComponent(name)}`;
 }
 
+// ---- Air-quality intelligence (Part B, read-only results of `python -m ml.air_models`) ----
+
+/** Headline figures, drivers (B1), warning skill (B2), trees (B3), fire trend (B4), limits and sources. */
+export function getAirSummary(options) {
+  return request("/api/air/summary", options);
+}
+
+/** Daily Oct-Nov 2026 series (unseen season) for one monitor, matched by part of its name. */
+export function getAirSeason(station, options) {
+  return request(`/api/air/season?station=${encodeURIComponent(station)}`, options);
+}
+
+export function getAirBurnSeasons(options) {
+  return request("/api/air/burn-seasons", options);
+}
+
+/** Next-day unhealthy-air probability for the latest day in the dataset (not a live forecast). */
+export function getAirWarning(options) {
+  return request("/api/air/warning", options);
+}
+
 // ---- AI Copilot (the Gemini key never reaches the browser; the backend calls Gemini) ----
 
 export function getAiStatus({ verify = false, ...options } = {}) {

@@ -66,7 +66,7 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
 
     await openView(page, "Spatial Explorer", "Campus priority map");
     await openView(page, "Vegetation Trends", "Historical vegetation analysis");
-    await openView(page, "Air Quality", "Modelled particulate context");
+    await openView(page, "Air Quality", "Air quality and crop fires");
     await openView(page, "Zone Comparison", "Compare campus zones");
     await openView(page, "Scenario Lab", "What-if weights and planting plans");
     await openView(page, "Models & validation", "How the models were built and tested");
@@ -229,6 +229,15 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     await page.goto("/#/air-quality");
     await expect(page.getByText("Modelled air-quality estimates near TIET campus, not readings from campus sensors.")).toBeVisible();
     await expect(page.getByText(/None — regional context only/)).toBeVisible();
+    // Part B sections read the saved model results (/api/air/*).
+    for (const title of ["Now", "Why is the air bad?", "Fewer fires, cleaner air?", "Patiala this season", "Tomorrow", "Trees and air", "How we tested it"]) {
+      await expect(page.getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible();
+    }
+    await expect(page.getByText("Fewer crop fires have not meant cleaner October-November air.")).toBeVisible();
+    await expect(page.getByRole("img", { name: /Patiala, October-November 2026/ })).toBeVisible();
+    await page.getByRole("button", { name: "Khanna", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "Khanna this season" })).toBeVisible();
+    await expect(page.getByText(/Not a live forecast/).first()).toBeVisible();
     await expect(page.getByRole("group", { name: "Chart range" })).toBeVisible();
     await page.getByRole("button", { name: "7D" }).click();
 
@@ -388,7 +397,7 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     await expect(drawer).toBeHidden();
     await page.getByRole("button", { name: "Open navigation" }).click();
     await drawer.getByRole("link", { name: "Air Quality" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Modelled particulate context" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Air quality and crop fires" })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });
@@ -400,7 +409,7 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
         const page = await context.newPage();
         await freshStart(page);
         await page.addInitScript((value) => localStorage.setItem("greenpulse:theme", value), theme);
-        for (const view of ["overview", "map", "scenario"]) {
+        for (const view of ["overview", "map", "scenario", "air-quality"]) {
           await page.goto(`/#/${view}`);
           await expect(page.locator("main h1")).toBeVisible();
           await page.waitForLoadState("networkidle");
