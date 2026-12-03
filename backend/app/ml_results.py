@@ -40,6 +40,11 @@ FIGURE_CAPTIONS = {
     "17": "Optimised planting plan",
     "18": "Optimiser vs greedy and random plans by number of trees",
     "19": "SHAP explanation of the land-cover classifier (features per class)",
+    "20": "Patiala, Oct–Nov 2026 (unseen season): observed PM2.5, model, model without fires, CAMS",
+    "21": "Daily PM2.5 model vs baselines, burning season (each year predicted without its own data)",
+    "22": "Fire contribution to burning-season PM2.5 by year, 2018–2026",
+    "23": "Next-day unhealthy-air warning: hit rate and false alarms, Oct–Nov 2026",
+    "24": "Fewer crop fires, less smoke? Fires vs fire contribution vs other PM2.5, 2018–2026",
 }
 MODEL_NAMES = {"ridge": "Ridge regression", "random_forest": "Random forest",
                "hist_gradient_boosting": "Gradient boosting", "xgboost": "XGBoost"}
@@ -268,6 +273,96 @@ def _model_cards(d: dict[str, Any]) -> list[dict[str, Any]]:
             "verdict": "Optimiser beats greedy and random plans; ranking robust to weight changes",
             "limitations": "AHP weights are a team draft until the mentor's judgements; space per cell comes from the land-cover classifier and needs ground checks.",
         })
+    cards.extend(_air_cards(d.get("air")))
+    return cards
+
+
+def _mae(block: dict[str, Any], key: str, part: str = "all") -> Any:
+    return _r(((block.get(key) or {}).get(part) or {}).get("mae"), 1)
+
+
+def _air_cards(air: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Part B (air quality) cards, read from air_summary.json (ml/air_models.py)."""
+    if not air or air.get("status") != "done":
+        return []
+    b1, b2, b3, b4 = (air.get(k) or {} for k in ("b1_drivers", "b2_warning", "b3_trees", "b4_fire_trend"))
+    cards: list[dict[str, Any]] = []
+    if b1:
+        data, loyo, hold = b1.get("data") or {}, b1.get("leave_one_year_out") or {}, b1.get("holdout_2026") or {}
+        fire, shap = b1.get("fire_contribution_oct_nov") or {}, b1.get("shap_groups_burn_season") or {}
+        years, sources = data.get("years") or [], data.get("rows_by_source") or {}
+        span = f"{years[0]}-{years[-1]}" if len(years) == 2 else ""
+        cards.append({
+            "id": "B1", "name": "What drives daily PM2.5", "kind": "supervised",
+            "method": "Gradient boosting on fires, weather and calendar; fire share = same days predicted with fire features set to zero; SHAP by group",
+            "data": f"{data.get('station_days')} station-days at {data.get('stations')} monitors, {span} "
+                    f"(CPCB {sources.get('cpcb')}, OpenAQ {sources.get('openaq')})",
+            "validation": "Leave one whole year out; unseen Oct-Nov 2026 season (trained on 2018-2025); leave stations out",
+            "metrics": {"mae_ugm3": _mae(loyo, "gradient_boosting"),
+                        "r2": _r(((loyo.get("gradient_boosting") or {}).get("all") or {}).get("r2"), 2),
+                        "station_month_average_mae": _mae(loyo, "station_month_climatology"),
+                        "ridge_mae": _mae(loyo, "linear_ridge"), "cams_mae": _mae(loyo, "cams_global_model"),
+                        "oct_nov_mae": _mae(loyo, "gradient_boosting", "burn_season"),
+                        "oct_nov_average_mae": _mae(loyo, "station_month_climatology", "burn_season"),
+                        "unseen_2026_mae": _mae(hold, "gradient_boosting"),
+                        "unseen_2026_average_mae": _mae(hold, "station_month_climatology"),
+                        "fire_share_oct_nov": _r(fire.get("share_of_predicted_pm25"), 3),
+                        "fire_ugm3_oct_nov": _r(fire.get("mean_ugm3_all_stations"), 1),
+                        "shap_weather": _r(shap.get("weather")), "shap_fires": _r(shap.get("fires"))},
+            "baseline": "Station-month average, linear model (ridge), CAMS global model",
+            "verdict": f"Beats every baseline; beats the average in {b1.get('years_where_model_beats_climatology')} burning seasons",
+            "limitations": "Fire features do not improve day-to-day accuracy over weather and season; the fire share is the model's attribution, not causal proof.",
+        })
+    if b2:
+        loyo, hold = b2.get("leave_one_year_out") or {}, b2.get("holdout_2026") or {}
+        gb, pers, cams = (loyo.get(k) or {} for k in ("gradient_boosting", "persistence_today_over_60", "cams_next_day_over_60"))
+        h_gb, h_pers = hold.get("gradient_boosting") or {}, hold.get("persistence_today_over_60") or {}
+        cards.append({
+            "id": "B2", "name": f"Next-day unhealthy-air warning (PM2.5 > {float(b2.get('threshold_ugm3') or 60):.0f} µg/m³)", "kind": "supervised",
+            "method": "Gradient-boosting classifier on today's PM2.5, fires and next-day weather",
+            "data": f"{b2.get('pairs_total')} station-day pairs",
+            "validation": "Leave one whole year out; unseen Oct-Nov 2026 season",
+            "metrics": {"auc": _r(gb.get("auc"), 2), "f1": _r(gb.get("f1"), 2), "hit_rate": _r(gb.get("hit_rate"), 2),
+                        "false_alarm_ratio": _r(gb.get("false_alarm_ratio"), 2), "persistence_f1": _r(pers.get("f1"), 2),
+                        "cams_f1": _r(cams.get("f1"), 2), "cams_false_alarm_ratio": _r(cams.get("false_alarm_ratio"), 2),
+                        "oct_nov_2026_hit_rate": _r(h_gb.get("hit_rate"), 2), "oct_nov_2026_f1": _r(h_gb.get("f1"), 2),
+                        "oct_nov_2026_persistence_f1": _r(h_pers.get("f1"), 2)},
+            "baseline": "Same as today (persistence), monthly average, CAMS next-day value",
+            "verdict": "Matches 'same as today' on yes/no calls, adds a reliable probability, and beats CAMS by a wide margin",
+            "limitations": b2.get("note") or "Tested with observed next-day weather; live use relies on forecasts.",
+        })
+    if b3:
+        campus, plan = b3.get("removal_kg_per_year_campus_trees") or {}, b3.get("removal_kg_per_year_planting_plan") or {}
+        cards.append({
+            "id": "B3", "name": "PM2.5 removed by trees", "kind": "estimate",
+            "method": (b3.get("assumptions") or {}).get("method") or "Dry deposition (velocity x concentration x leaf area)",
+            "data": f"{_r(b3.get('campus_tree_canopy_ha'), 1)} ha campus canopy (land-cover classifier); "
+                    f"Patiala mean PM2.5 {_r(b3.get('patiala_annual_mean_pm25_ugm3'), 1)} µg/m³",
+            "validation": "Low / central / high range from published deposition velocities and leaf-area index",
+            "metrics": {"campus_kg_per_year": _r(campus.get("central"), 0), "campus_low": _r(campus.get("low"), 0),
+                        "campus_high": _r(campus.get("high"), 0), "plan_kg_per_year": _r(plan.get("central"), 1),
+                        "plan_low": _r(plan.get("low"), 1), "plan_high": _r(plan.get("high"), 1)},
+            "baseline": "None (physical estimate)",
+            "verdict": b3.get("interpretation") or "Small, real co-benefit",
+            "limitations": "Wide range; deposition depends on leaf area and wind, which are not measured on campus.",
+        })
+    if b4:
+        trends, change = b4.get("trends_2018_2026") or {}, b4.get("change_2018_19_to_2025_26_pct") or {}
+        cards.append({
+            "id": "B4", "name": "Fewer crop fires, cleaner air? (Oct-Nov trend)", "kind": "statistics",
+            "method": "Mann-Kendall test + Sen's slope on yearly Oct-Nov means; fire contribution from the B1 leave-one-year-out models",
+            "data": f"{len(b4.get('yearly') or [])} burning seasons at {len(b4.get('stations') or [])} CPCB monitors",
+            "validation": "Each year's fire contribution estimated without that year's data",
+            "metrics": {"fires_change_pct": _r(change.get("fires_200km"), 0),
+                        "fires_trend_p": _r((trends.get("fires_200km") or {}).get("mann_kendall_p"), 3),
+                        "fire_contribution_change_pct": _r(change.get("fire_part"), 0),
+                        "observed_pm25_change_pct": _r(change.get("observed_pm25"), 1),
+                        "observed_pm25_trend_p": _r((trends.get("observed_pm25") or {}).get("mann_kendall_p"), 2),
+                        "other_pm25_change_pct": _r(change.get("non_fire_pm25"), 0)},
+            "baseline": "No trend",
+            "verdict": "Fires fell significantly; observed Oct-Nov PM2.5 did not: fewer crop fires have not meant cleaner air",
+            "limitations": b4.get("note") or "Nine seasons only, so low statistical power.",
+        })
     return cards
 
 
@@ -337,6 +432,7 @@ def _load_all() -> dict[str, Any]:
         "forecast": _json("forecast_summary.json"), "heat": _json("heat_summary.json"),
         "monthly": _json("monthly_trend_summary.json"), "decision": _json("decision_summary.json"),
         "landcover": landcover or {"status": "waiting"},
+        "air": _json("air_summary.json"),
     }
 
 

@@ -39,8 +39,11 @@ INSTRUCTIONS = (
     "zones and 447 mapped 50 m cells, of which 403 are scored. Priority comes from the AHP-weighted decision engine: "
     "four criteria per cell (summer heat, vegetation deficit, confirmed NDVI decline, built-up index), zones ranked by "
     "the area-weighted mean of their cells; get_ml_results gives the model cards and get_planting_plan the optimised "
-    "plans (decision support for ground review). PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates, not campus "
-    "sensor readings and not an official AQI; they do not affect priority. Sentinel-2 and Landsat histories are "
+    "plans (decision support for ground review). PM2.5/PM10 'now' values are Open-Meteo/CAMS modelled regional estimates, "
+    "not campus sensor readings and not an official AQI. Air-quality models trained on Punjab reference monitors explain "
+    "daily PM2.5 and the crop-fire share (get_air_quality_drivers), the 2018-2026 fire trend (get_fire_trend), a "
+    "next-day warning tested on past data, not a live forecast (get_smoke_warning) and PM2.5 removed by trees, an "
+    "estimate (get_tree_air_benefit). Air quality never affects priority. Sentinel-2 and Landsat histories are "
     "separate datasets. Scenario results are hypothetical. "
     "Every tool result includes its sources under 'evidence'."
 )

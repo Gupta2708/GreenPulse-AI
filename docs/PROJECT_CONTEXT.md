@@ -11,7 +11,7 @@ The MVP is intentionally CSV-first. It uses exported Google Earth Engine and air
 - Which 50 m cells, and which zones, should be greened first, and why?
 - Where should a given number of trees go?
 
-An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). Priority is computed per 50 m cell from four criteria (summer heat, vegetation deficit, confirmed NDVI decline, built-up index) with AHP weights; a zone's priority is the area-weighted mean of its cells. Modelled PM2.5 / PM10 near campus is shown as regional context and does not affect the priority.
+An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). Priority is computed per 50 m cell from four criteria (summer heat, vegetation deficit, confirmed NDVI decline, built-up index) with AHP weights; a zone's priority is the area-weighted mean of its cells. Modelled PM2.5 / PM10 near campus is shown as regional context and does not affect the priority. Part B (Dec 2026) added air-quality models trained on daily PM2.5 at Punjab reference monitors: what drives October–November PM2.5 and how much crop fires add (B1), a next-day unhealthy-air warning tested on past data (B2), PM2.5 removed by trees (B3, an estimate) and whether fewer crop fires meant cleaner air (B4). They are regional context on the Air Quality page and never change the priority.
 
 ## Study Area
 
@@ -52,6 +52,16 @@ backend/data/ml/planting_budget_curve.csv
 backend/data/ml/decision_summary.json
 ```
 
+Air-quality model data and outputs (Part B; written offline by `python -m ml.air_models`, read by the API):
+
+```text
+backend/data/raw/air/            CPCB CAAQMS, OpenAQ, NASA FIRMS, ERA5 and CAMS inputs, joined as air_dataset.csv
+backend/data/ml/air_summary.json
+backend/data/ml/air_pm25_holdout_2026.csv
+backend/data/ml/air_warning_holdout_2026.csv
+backend/data/ml/air_burn_season_by_year.csv
+```
+
 Optional frontend GeoJSON:
 
 ```text
@@ -73,6 +83,7 @@ In scope:
 - Planting optimiser for a given number of trees
 - Historical Sentinel-2 NDVI trend and Landsat context
 - Open-Meteo PM2.5 / PM10 as regional context (not a priority criterion)
+- Air-quality models B1–B4 on Punjab reference monitors (regional context, not a priority criterion)
 - Zone map using GeoJSON if available
 
 Out of scope:
@@ -84,8 +95,8 @@ Out of scope:
 - PostgreSQL/PostGIS
 - Authentication
 - Direct GeoTIFF rendering
-- AQI prediction
+- Official AQI or a live air-quality forecast (the next-day warning is tested on past data only)
 
 ## Demo Story
 
-The campus was mapped as 447 cells of 50 m (403 scored) in five analysis zones. GreenPulse AI measures summer heat, vegetation deficit, statistically confirmed NDVI decline and built-up surface for every cell, weights them with AHP, and checks that the ranking holds under 2,000 random weight draws and an independent method (TOPSIS). It shows which cells and zones to green first and why, and where a given number of trees would cool the campus most. Modelled air quality is shown as regional context only.
+The campus was mapped as 447 cells of 50 m (403 scored) in five analysis zones. GreenPulse AI measures summer heat, vegetation deficit, statistically confirmed NDVI decline and built-up surface for every cell, weights them with AHP, and checks that the ranking holds under 2,000 random weight draws and an independent method (TOPSIS). It shows which cells and zones to green first and why, and where a given number of trees would cool the campus most. Modelled air quality is shown as regional context only; the air-quality models show that crop fires add an estimated quarter of October–November PM2.5, yet fewer fires since 2018 have not meant cleaner air.

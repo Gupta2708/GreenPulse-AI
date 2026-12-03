@@ -1,0 +1,15 @@
+{
+  "rows": 18564,
+  "stations": 25,
+  "date_range": [
+    "2018-01-01",
+    "2026-12-03"
+  ],
+  "pm25_median": 47.1,
+  "rows_by_source": {
+    "cpcb": 12062,
+    "openaq": 6502
+  },
+  "fire_file": "gp_firms_fires_2018_2026.csv",
+  "fires_total_in_region": 1158225
+}

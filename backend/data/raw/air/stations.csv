@@ -1,0 +1,46 @@
+location_id,name,locality,lat,lon,sensor_id,is_monitor,provider,owner,first_utc,last_utc
+5542,"Civil Line, Jalandhar - PPCB",,31.321907,75.578914,12235151,True,CPCB,Punjab Pollution Control Board,2018-03-09T04:00:00Z,2026-12-03T15:30:00Z
+5542,"Civil Line, Jalandhar - PPCB",,31.321907,75.578914,15192,True,CPCB,Punjab Pollution Control Board,2018-03-09T04:00:00Z,2026-12-03T15:30:00Z
+6952,"F-Block, Sirsa - HSPCB",,29.5364,75.0158,13604856,True,CPCB,Haryana State Pollution Control Board,2019-02-13T01:00:00Z,2026-12-03T15:15:00Z
+6952,"F-Block, Sirsa - HSPCB",,29.5364,75.0158,19995,True,CPCB,Haryana State Pollution Control Board,2019-02-13T01:00:00Z,2026-12-03T15:15:00Z
+6930,"Gobind Pura, Yamuna Nagar - HSPCB",,30.1480566,77.2893471,12961441,True,CPCB,Haryana State Pollution Control Board,2019-02-13T02:00:00Z,2026-12-03T15:00:00Z
+6930,"Gobind Pura, Yamuna Nagar - HSPCB",,30.1480566,77.2893471,19907,True,CPCB,Haryana State Pollution Control Board,2019-02-13T02:00:00Z,2026-12-03T15:00:00Z
+5551,"Golden Temple, Amritsar - PPCB",,31.62,74.876512,12235443,True,CPCB,Punjab Pollution Control Board,2018-03-09T06:00:00Z,2026-12-03T15:30:00Z
+5551,"Golden Temple, Amritsar - PPCB",,31.62,74.876512,15088,True,CPCB,Punjab Pollution Control Board,2018-03-09T06:00:00Z,2026-12-03T15:30:00Z
+301389,"HIMUDA Complex Phase-1, Baddi - HPPCB",,30.943887,76.801991,12237044,True,CPCB,H.P. State Pollution Control Board,2022-03-24T20:45:00Z,2026-12-03T15:45:00Z
+301389,"HIMUDA Complex Phase-1, Baddi - HPPCB",,30.943887,76.801991,1713366,True,CPCB,H.P. State Pollution Control Board,2022-03-24T20:45:00Z,2026-12-03T15:45:00Z
+6939,"Hardev Nagar, Bathinda - PPCB",,30.233011,74.907758,12235213,True,CPCB,Punjab Pollution Control Board,2018-08-10T06:00:00Z,2026-12-03T15:15:00Z
+6939,"Hardev Nagar, Bathinda - PPCB",,30.233011,74.907758,20051,True,CPCB,Punjab Pollution Control Board,2018-08-10T06:00:00Z,2026-12-03T15:15:00Z
+3409420,"Housing Board, Hanumangarh - RSPCB",,29.61075,74.283608,12237861,True,CPCB,Rajasthan State Pollution Control Board,2025-02-18T20:15:00Z,2026-12-03T15:00:00Z
+6969,"Huda Sector, Fatehabad - HSPCB",,29.503664,75.467934,14347156,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:15:00Z
+6969,"Huda Sector, Fatehabad - HSPCB",,29.503664,75.467934,20106,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:15:00Z
+6940,"Kalal Majra, Khanna - PPCB",,30.736056,76.209694,19965,True,CPCB,Punjab Pollution Control Board,2018-04-19T01:00:00Z,2026-12-03T15:15:00Z
+6940,"Kalal Majra, Khanna - PPCB",,30.736056,76.209694,12235178,True,CPCB,Punjab Pollution Control Board,2018-04-19T01:00:00Z,2026-12-03T15:15:00Z
+5544,"Model Town, Patiala - PPCB",,30.349388,76.366642,15243,True,CPCB,Punjab Pollution Control Board,2018-03-09T05:30:00Z,2026-12-03T15:30:00Z
+5544,"Model Town, Patiala - PPCB",,30.349388,76.366642,12235142,True,CPCB,Punjab Pollution Control Board,2018-03-09T05:30:00Z,2026-12-03T15:30:00Z
+3409424,"Old City, Sri Ganganagar - RSPCB",,29.931624,73.864511,12237897,True,CPCB,Rajasthan State Pollution Control Board,2025-02-18T20:15:00Z,2026-12-03T15:30:00Z
+6964,"Patti Mehar, Ambala - HSPCB",,30.379589,76.778328,14258997,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:15:00Z
+6964,"Patti Mehar, Ambala - HSPCB",,30.379589,76.778328,20063,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:15:00Z
+5569,"Punjab Agricultural University, Ludhiana - PPCB",,30.9028,75.8086,14826,True,CPCB,Punjab Pollution Control Board,2018-03-09T06:00:00Z,2026-12-03T15:30:00Z
+5569,"Punjab Agricultural University, Ludhiana - PPCB",,30.9028,75.8086,12235426,True,CPCB,Punjab Pollution Control Board,2018-03-09T06:00:00Z,2026-12-03T15:30:00Z
+5625,"RIMT University, Mandi Gobindgarh - PPCB",,30.649961,76.331442,12235434,True,CPCB,Punjab Pollution Control Board,2018-03-09T06:00:00Z,2026-12-03T15:30:00Z
+5625,"RIMT University, Mandi Gobindgarh - PPCB",,30.649961,76.331442,14945,True,CPCB,Punjab Pollution Control Board,2018-03-09T06:00:00Z,2026-12-03T15:30:00Z
+6442,"Ratanpura, Rupnagar - Ambuja Cements",,31.0325454,76.5623046,18101,True,CPCB,Ambuja Cement,2018-05-02T04:45:00Z,2026-12-03T15:15:00Z
+6442,"Ratanpura, Rupnagar - Ambuja Cements",,31.0325454,76.5623046,12291454,True,CPCB,Ambuja Cement,2018-05-02T04:45:00Z,2026-12-03T15:15:00Z
+6971,"Rishi Nagar, Kaithal - HSPCB",,29.8006,76.4155,20112,True,CPCB,Haryana State Pollution Control Board,2019-04-27T11:30:00Z,2026-12-03T15:30:00Z
+6971,"Rishi Nagar, Kaithal - HSPCB",,29.8006,76.4155,12353756,True,CPCB,Haryana State Pollution Control Board,2019-04-27T11:30:00Z,2026-12-03T15:30:00Z
+10905,"Rishi Nagar, Kaithal - HSPCB",,29.8006,76.4155,36601,True,caaqm,Unknown Governmental Organization,2019-08-07T07:00:00Z,2022-10-31T02:00:00Z
+233415,"Sector 22, Chandigarh - CPCC",,30.735567,76.77571400000001,12236806,True,CPCB,Chandigarh Pollution Control Committee,2021-08-25T16:30:00Z,2026-12-03T15:30:00Z
+233415,"Sector 22, Chandigarh - CPCC",,30.735567,76.77571400000001,1342953,True,CPCB,Chandigarh Pollution Control Committee,2021-08-25T16:30:00Z,2026-12-03T15:30:00Z
+10910,"Sector-12, Karnal - HSPCB",,29.6953,77.0027,14275735,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:45:00Z
+10910,"Sector-12, Karnal - HSPCB",,29.6953,77.0027,36590,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:45:00Z
+6958,"Sector-18, Panipat - HSPCB",,29.435587,76.975531,14248667,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:45:00Z
+6958,"Sector-18, Panipat - HSPCB",,29.435587,76.975531,20024,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:45:00Z
+10914,"Sector-25, Chandigarh - CPCC",,30.751462,76.762879,12235976,True,CPCB,Chandigarh Pollution Control Committee,2025-02-18T20:15:00Z,2026-12-03T15:45:00Z
+278418,"Sector-53, Chandigarh - CPCC",,30.719859000000003,76.738637,1584284,True,CPCB,Chandigarh Pollution Control Committee,2022-01-31T07:30:00Z,2026-11-30T05:30:00Z
+278418,"Sector-53, Chandigarh - CPCC",,30.719859000000003,76.738637,12237008,True,CPCB,Chandigarh Pollution Control Committee,2022-01-31T07:30:00Z,2026-11-30T05:30:00Z
+2583,"Sector-6, Panchkula - HSPCB",,30.7057778,76.8531805555555,12328443,True,CPCB,Haryana State Pollution Control Board,2016-03-21T18:30:00Z,2026-12-03T15:45:00Z
+2583,"Sector-6, Panchkula - HSPCB",,30.7057778,76.8531805555555,5343,True,CPCB,Haryana State Pollution Control Board,2016-03-21T18:30:00Z,2026-12-03T15:45:00Z
+7282,"Sector-7, Kurukshetra - HSPCB",,29.966942,76.875879,20961,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:45:00Z
+7282,"Sector-7, Kurukshetra - HSPCB",,29.966942,76.875879,14234413,True,CPCB,Haryana State Pollution Control Board,2019-02-13T00:15:00Z,2026-12-03T15:45:00Z
+8664,US Diplomatic Post: Lahore,Lahore,31.560078,74.33589,25135,True,StateAir Lahore,Unknown Governmental Organization,2019-05-22T22:00:00Z,2025-03-04T12:00:00Z

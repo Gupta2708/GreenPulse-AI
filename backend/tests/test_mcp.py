@@ -101,10 +101,13 @@ def test_stdio_server_works_as_a_real_subprocess(tmp_path):
             tools = (await client.list_tools()).tools
             overview = await client.call_tool("get_campus_overview", {})
             method = await client.call_tool("get_scoring_methodology", {})
-            return tools, overview, method
+            fires = await client.call_tool("get_fire_trend", {})
+            return tools, overview, method, fires
 
-    tools, overview, method = run(scenario())
-    assert len(tools) == len(TOOLS)
+    tools, overview, method, fires = run(scenario())
+    assert len(tools) == len(TOOLS) == 17
+    assert fires.is_error is False
+    assert fires.structured_content["data"]["finding"].startswith("Fewer crop fires have not meant cleaner")
     assert overview.is_error is False
     assert overview.structured_content["data"]["spatial_grid"]["usable_cells"] == 447
     assert overview.structured_content["data"]["analysis_zones"]["count"] == 5

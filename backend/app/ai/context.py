@@ -20,6 +20,8 @@ from .tools import AnalysisSnapshot
 logger = logging.getLogger("greenpulse.ai")
 
 AIR_QUALITY_RANGES = {24, 48, 168}
+# Mirrors frontend/src/lib/air.js STATIONS (the CPCB monitors with an Oct-Nov 2026 season series).
+AIR_QUALITY_STATIONS = {"Patiala", "Ludhiana", "Khanna", "Mandi Gobindgarh"}
 TREND_DATASETS = {"sentinel": "Sentinel-2 seasonal composite", "landsat": "Landsat annual composite (secondary context)"}
 TREND_UNITS = {"zone", "cell"}
 TREND_METRICS = {"ndvi": "NDVI", "green": "green cover"}
@@ -40,6 +42,7 @@ class ClientContext(BaseModel):
     trend_metric: str | None = Field(default=None, max_length=16)
     compare_zone_ids: list[ShortId] = Field(default_factory=list, max_length=3)
     air_quality_range_hours: int | None = Field(default=None, ge=0, le=10_000)
+    air_quality_station: str | None = Field(default=None, max_length=40)
     scenario_weights: dict[str, Any] | None = Field(default=None, max_length=8)
 
 
@@ -54,6 +57,7 @@ class ValidatedContext:
     trend: dict[str, str] | None = None
     compare_zone_ids: list[str] = field(default_factory=list)
     air_quality_range_hours: int | None = None
+    air_quality_station: str | None = None
     scenario_weights: dict[str, float] | None = None
     notes: list[str] = field(default_factory=list)
     zone_names: dict[str, str] = field(default_factory=dict)
@@ -67,6 +71,7 @@ class ValidatedContext:
             "trend": self.trend,
             "compare_zone_ids": self.compare_zone_ids,
             "air_quality_range_hours": self.air_quality_range_hours,
+            "air_quality_station": self.air_quality_station,
             "scenario_weights": self.scenario_weights,
         }
 
@@ -99,6 +104,9 @@ class ValidatedContext:
             lines.append(f"- Zones selected in Zone Comparison: {named}")
         if self.air_quality_range_hours:
             lines.append(f"- Air Quality chart range: {self.air_quality_range_hours} hours")
+        if self.air_quality_station:
+            lines.append(f"- Air Quality monitor shown for the 2026 season: {self.air_quality_station} "
+                         "(use get_air_quality_drivers with this station for its numbers)")
         if self.scenario_weights:
             weights = ", ".join(f"{FACTOR_LABELS[key]} {value:g}" for key, value in self.scenario_weights.items())
             lines.append(
@@ -180,6 +188,12 @@ def validate_context(raw: ClientContext, snapshot: AnalysisSnapshot) -> Validate
             context.air_quality_range_hours = raw.air_quality_range_hours
         else:
             notes.append("unsupported air-quality range")
+
+    if raw.air_quality_station is not None:
+        if raw.air_quality_station in AIR_QUALITY_STATIONS:
+            context.air_quality_station = raw.air_quality_station
+        else:
+            notes.append(f"unknown air-quality monitor '{raw.air_quality_station[:40]}'")
 
     if raw.scenario_weights:
         weights: dict[str, float] = {}

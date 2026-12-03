@@ -10,6 +10,7 @@ describe("Copilot page context", () => {
     expect(buildCopilotContext({ ...base, view: "map", selectedCellId: "C_1,2" })).toEqual({ page: "map", zone_id: "Z01", cell_id: "C_1,2", map_layer: "ndvi" });
     expect(buildCopilotContext({ ...base, view: "compare" })).toEqual({ page: "compare", compare_zone_ids: ["Z01", "Z05"] });
     expect(buildCopilotContext({ ...base, view: "air-quality", viewContext: { air: { range: 48 } } })).toEqual({ page: "air-quality", air_quality_range_hours: 48 });
+    expect(buildCopilotContext({ ...base, view: "air-quality", viewContext: { air: { range: 24, station: "Patiala" } } })).toEqual({ page: "air-quality", air_quality_range_hours: 24, air_quality_station: "Patiala" });
     expect(buildCopilotContext({ ...base, view: "models", selectedCellId: "C_1,2" })).toEqual({ page: "models" });
     expect(buildCopilotContext({ ...base, view: "trends", selectedZoneId: "Z03", selectedCellId: "C_9,9", viewContext: { trends: { dataset: "landsat", unit: "zone", metric: "green" } } })).toEqual({
       page: "trends", zone_id: "Z03", trend_dataset: "landsat", trend_unit: "zone", trend_metric: "green",
@@ -39,6 +40,8 @@ describe("Copilot page context", () => {
       "How is the priority calculated?",
     ]);
     expect(starterQuestions({ page: "models" })).toContain("How were the models validated?");
+    expect(starterQuestions({ page: "air-quality" })).toContain("Have fewer crop fires meant cleaner air?");
+    expect(contextChips({ page: "air-quality", air_quality_station: "Khanna" }).map((chip) => chip.label)).toContain("Monitor: Khanna");
     for (const page of ["overview", "map", "trends", "air-quality", "compare", "scenario", "models", "insights", "report"]) {
       expect(starterQuestions({ page })).toHaveLength(4);
     }

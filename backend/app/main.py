@@ -9,8 +9,9 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import config, engine
+from . import air, config, engine
 from .ai.routes import BodySizeLimitMiddleware, router as ai_router
+from .air_routes import router as air_router
 from .data_loader import (
     dataset_status,
     ensure_data_dirs,
@@ -48,6 +49,8 @@ app.add_middleware(
 app.include_router(ai_router)
 # Model cards, figures and raw ML outputs of the offline pipeline (backend/ml).
 app.include_router(ml_router)
+# Part B air-quality results (drivers, fire trend, next-day warning, trees). Context only, never priority.
+app.include_router(air_router)
 
 
 @app.exception_handler(engine.EngineUnavailable)
@@ -93,6 +96,7 @@ def health() -> dict[str, Any]:
         "version": config.API_VERSION,
         "required_datasets_available": status["required_available"],
         "engine_available": engine.available(),
+        "air_quality_models_available": air.available(),
         "datasets": status,
     }
 
@@ -189,7 +193,11 @@ def _require_engine() -> None:
 def priority_method() -> dict:
     """Criteria, AHP weights and consistency, robustness and the zone rule."""
     _require_engine()
-    return engine.method()
+    return {**engine.method(), "air_quality": {
+        "models_available": air.available(),
+        "role": "Context only: PM2.5 is not a priority criterion.",
+        "endpoints": ["/api/air/summary", "/api/air/season", "/api/air/burn-seasons", "/api/air/warning"],
+    }}
 
 
 @app.get("/api/priority/cells")

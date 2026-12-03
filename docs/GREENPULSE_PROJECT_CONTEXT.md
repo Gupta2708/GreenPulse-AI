@@ -1,6 +1,6 @@
 # GreenPulse AI MVP — Project Context for Codex
 
-> **Historical document (original MVP specification, Oct 2026).** An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). The rule-based 5-zone score, PM stress and priority classes described below no longer exist; see the root README, section *Method*, for the current AHP-weighted 50 m decision engine.
+> **Historical document (original MVP specification, Oct 2026).** An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). The rule-based 5-zone score, PM stress and priority classes described below no longer exist; see the root README, section *Method*, for the current AHP-weighted 50 m decision engine. PM is now regional context only, extended in Part B (Dec 2026) with air-quality models B1–B4 (README, *Models*).
 
 
 ## 1. Project Name

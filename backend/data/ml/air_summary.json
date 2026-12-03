@@ -1,0 +1,622 @@
+{
+  "status": "done",
+  "b1_drivers": {
+    "data": {
+      "station_days": 17666,
+      "stations": 24,
+      "years": [
+        2018,
+        2026
+      ],
+      "rows_by_source": {
+        "cpcb": 12045,
+        "openaq": 5621
+      },
+      "holdout_period": [
+        "2026-10-01",
+        "2026-12-31"
+      ],
+      "holdout_days": 234,
+      "holdout_burn_days": 234,
+      "train_days_for_holdout": 17432,
+      "cams_note": "CAMS archive starts Aug 2022, so CAMS is compared only on days it covers."
+    },
+    "leave_one_year_out": {
+      "station_month_climatology": {
+        "all": {
+          "mae": 19.5672,
+          "r2": 0.255098,
+          "n": 17666
+        },
+        "burn_season": {
+          "mae": 26.6307,
+          "r2": 0.0713866,
+          "n": 3294
+        }
+      },
+      "cams_global_model": {
+        "all": {
+          "mae": 28.2703,
+          "r2": -0.3894,
+          "n": 9675
+        },
+        "burn_season": {
+          "mae": 27.1696,
+          "r2": -0.0212593,
+          "n": 2364
+        }
+      },
+      "linear_ridge": {
+        "all": {
+          "mae": 19.1887,
+          "r2": 0.221123,
+          "n": 17666
+        },
+        "burn_season": {
+          "mae": 24.1495,
+          "r2": 0.13832,
+          "n": 3294
+        }
+      },
+      "gradient_boosting_without_fires": {
+        "all": {
+          "mae": 16.7979,
+          "r2": 0.374844,
+          "n": 17666
+        },
+        "burn_season": {
+          "mae": 21.6508,
+          "r2": 0.293001,
+          "n": 3294
+        }
+      },
+      "gradient_boosting": {
+        "all": {
+          "mae": 16.6464,
+          "r2": 0.381404,
+          "n": 17666
+        },
+        "burn_season": {
+          "mae": 21.7195,
+          "r2": 0.283745,
+          "n": 3294
+        }
+      }
+    },
+    "leave_one_year_out_vs_cams_same_days": {
+      "station_month_climatology": {
+        "mae": 26.4079,
+        "r2": 0.0792958,
+        "n": 2364
+      },
+      "cams_global_model": {
+        "mae": 27.1696,
+        "r2": -0.0212593,
+        "n": 2364
+      },
+      "linear_ridge": {
+        "mae": 23.5991,
+        "r2": 0.166705,
+        "n": 2364
+      },
+      "gradient_boosting_without_fires": {
+        "mae": 21.0884,
+        "r2": 0.313238,
+        "n": 2364
+      },
+      "gradient_boosting": {
+        "mae": 21.5642,
+        "r2": 0.277957,
+        "n": 2364
+      }
+    },
+    "leave_one_year_out_burn_season_by_year": [
+      {
+        "year": 2018,
+        "days": 233,
+        "mae_gradient_boosting": 26.5813,
+        "mae_climatology": 28.1849,
+        "r2_gradient_boosting": -0.381272
+      },
+      {
+        "year": 2019,
+        "days": 239,
+        "mae_gradient_boosting": 23.571,
+        "mae_climatology": 33.2732,
+        "r2_gradient_boosting": 0.338048
+      },
+      {
+        "year": 2020,
+        "days": 234,
+        "mae_gradient_boosting": 18.7009,
+        "mae_climatology": 24.7396,
+        "r2_gradient_boosting": 0.391485
+      },
+      {
+        "year": 2021,
+        "days": 224,
+        "mae_gradient_boosting": 19.4794,
+        "mae_climatology": 22.2534,
+        "r2_gradient_boosting": 0.508346
+      },
+      {
+        "year": 2022,
+        "days": 493,
+        "mae_gradient_boosting": 16.7156,
+        "mae_climatology": 28.3341,
+        "r2_gradient_boosting": 0.454208
+      },
+      {
+        "year": 2023,
+        "days": 234,
+        "mae_gradient_boosting": 20.3258,
+        "mae_climatology": 21.7836,
+        "r2_gradient_boosting": 0.427865
+      },
+      {
+        "year": 2024,
+        "days": 241,
+        "mae_gradient_boosting": 17.7768,
+        "mae_climatology": 17.0815,
+        "r2_gradient_boosting": 0.244827
+      },
+      {
+        "year": 2025,
+        "days": 1162,
+        "mae_gradient_boosting": 25.1971,
+        "mae_climatology": 29.1636,
+        "r2_gradient_boosting": 0.087942
+      },
+      {
+        "year": 2026,
+        "days": 234,
+        "mae_gradient_boosting": 18.8782,
+        "mae_climatology": 22.8952,
+        "r2_gradient_boosting": 0.49739
+      }
+    ],
+    "years_where_model_beats_climatology": "8 of 9",
+    "fire_contribution_oct_nov": {
+      "burn_days": 3294,
+      "years": [
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "share_of_predicted_pm25": 0.261973,
+      "mean_ugm3_all_stations": 16.8053,
+      "mean_ugm3_patiala": 20.7345,
+      "mean_ugm3_on_smoky_days": 28.4471,
+      "smoky_day_definition": "upwind fires within 200 km >= 159 detections (top quarter of Oct-Nov days)",
+      "method": "leave-one-year-out gradient-boosting predictions with observed fires minus the same with all fire features set to zero"
+    },
+    "leave_stations_out_5fold": {
+      "gradient_boosting": {
+        "mae": 18.6177,
+        "r2": 0.33585,
+        "n": 17666
+      },
+      "linear_ridge": {
+        "mae": 19.2695,
+        "r2": 0.227091,
+        "n": 17666
+      },
+      "monthly_climatology": {
+        "mae": 19.7308,
+        "r2": 0.260397,
+        "n": 17666
+      }
+    },
+    "holdout_2026": {
+      "station_month_climatology": {
+        "all": {
+          "mae": 22.8952,
+          "r2": 0.359546,
+          "n": 234
+        },
+        "burn_season": {
+          "mae": 22.8952,
+          "r2": 0.359546,
+          "n": 234
+        }
+      },
+      "cams_global_model": {
+        "all": {
+          "mae": 29.5573,
+          "r2": -0.135193,
+          "n": 234
+        },
+        "burn_season": {
+          "mae": 29.5573,
+          "r2": -0.135193,
+          "n": 234
+        }
+      },
+      "gradient_boosting": {
+        "all": {
+          "mae": 18.7769,
+          "r2": 0.477726,
+          "n": 234
+        },
+        "burn_season": {
+          "mae": 18.7769,
+          "r2": 0.477726,
+          "n": 234
+        }
+      },
+      "linear_ridge": {
+        "all": {
+          "mae": 22.0285,
+          "r2": 0.430642,
+          "n": 234
+        },
+        "burn_season": {
+          "mae": 22.0285,
+          "r2": 0.430642,
+          "n": 234
+        }
+      },
+      "gradient_boosting_without_fires": {
+        "all": {
+          "mae": 19.4137,
+          "r2": 0.521669,
+          "n": 234
+        },
+        "burn_season": {
+          "mae": 19.4137,
+          "r2": 0.521669,
+          "n": 234
+        }
+      }
+    },
+    "fire_contribution_oct_nov_2026_holdout": {
+      "share_of_predicted_pm25": 0.226617,
+      "mean_ugm3_all_stations": 15.1143,
+      "mean_ugm3_patiala": 17.0454,
+      "mean_ugm3_on_smoky_days": 24.3383
+    },
+    "by_month_2026_holdout": [
+      {
+        "month": 10,
+        "observed": 45.6,
+        "predicted": 48.6,
+        "without_fires": 40.6,
+        "fire_part": 8.0
+      },
+      {
+        "month": 11,
+        "observed": 95.7,
+        "predicted": 86.8,
+        "without_fires": 63.8,
+        "fire_part": 23.0
+      }
+    ],
+    "shap_groups_burn_season": {
+      "fires": 0.207998,
+      "weather": 0.358401,
+      "season and calendar": 0.293069,
+      "location": 0.140532,
+      "_fire_push_log_units_mean": 0.108996
+    }
+  },
+  "b2_warning": {
+    "pairs_total": 16682,
+    "pairs_holdout": 228,
+    "threshold_ugm3": 60.0,
+    "unhealthy_share_all": 0.328018,
+    "unhealthy_share_holdout": 0.548246,
+    "leave_one_year_out": {
+      "gradient_boosting": {
+        "accuracy": 0.854694,
+        "f1": 0.775722,
+        "hit_rate": 0.766082,
+        "false_alarm_ratio": 0.214393,
+        "n": 16682,
+        "auc": 0.925743,
+        "brier": 0.101365
+      },
+      "logistic_regression": {
+        "accuracy": 0.850438,
+        "f1": 0.754598,
+        "hit_rate": 0.701023,
+        "false_alarm_ratio": 0.182961,
+        "n": 16682,
+        "auc": 0.916653,
+        "brier": 0.10702
+      },
+      "monthly_climatology": {
+        "accuracy": 0.752068,
+        "f1": 0.503123,
+        "hit_rate": 0.382675,
+        "false_alarm_ratio": 0.265778,
+        "n": 16682,
+        "auc": 0.750848,
+        "brier": 0.176442
+      },
+      "persistence_today_over_60": {
+        "accuracy": 0.846182,
+        "f1": 0.765405,
+        "hit_rate": 0.764985,
+        "false_alarm_ratio": 0.234175,
+        "n": 16682
+      },
+      "cams_next_day_over_60": {
+        "accuracy": 0.677953,
+        "f1": 0.564657,
+        "hit_rate": 0.615434,
+        "false_alarm_ratio": 0.47838,
+        "n": 9126
+      },
+      "gradient_boosting_same_days_as_cams": {
+        "accuracy": 0.859194,
+        "f1": 0.789241,
+        "hit_rate": 0.776881,
+        "false_alarm_ratio": 0.198,
+        "n": 9126,
+        "auc": 0.930997,
+        "brier": 0.0982122
+      },
+      "gradient_boosting_burn_season": {
+        "accuracy": 0.846887,
+        "f1": 0.872419,
+        "hit_rate": 0.896139,
+        "false_alarm_ratio": 0.150077,
+        "n": 3148,
+        "auc": 0.924322,
+        "brier": 0.105792
+      },
+      "persistence_burn_season": {
+        "accuracy": 0.842757,
+        "f1": 0.863974,
+        "hit_rate": 0.854812,
+        "false_alarm_ratio": 0.126667,
+        "n": 3148
+      }
+    },
+    "holdout_2026": {
+      "persistence_today_over_60": {
+        "accuracy": 0.877193,
+        "f1": 0.887097,
+        "hit_rate": 0.88,
+        "false_alarm_ratio": 0.105691,
+        "n": 228
+      },
+      "monthly_climatology": {
+        "accuracy": 0.811404,
+        "f1": 0.817021,
+        "hit_rate": 0.768,
+        "false_alarm_ratio": 0.127273,
+        "n": 228,
+        "auc": 0.816039,
+        "brier": 0.168462
+      },
+      "cams_next_day_over_60": {
+        "accuracy": 0.657895,
+        "f1": 0.729167,
+        "hit_rate": 0.84,
+        "false_alarm_ratio": 0.355828,
+        "n": 228
+      },
+      "gradient_boosting": {
+        "accuracy": 0.868421,
+        "f1": 0.882812,
+        "hit_rate": 0.904,
+        "false_alarm_ratio": 0.137405,
+        "n": 228,
+        "auc": 0.932427,
+        "brier": 0.0958474
+      },
+      "logistic_regression": {
+        "accuracy": 0.885965,
+        "f1": 0.898438,
+        "hit_rate": 0.92,
+        "false_alarm_ratio": 0.122137,
+        "n": 228,
+        "auc": 0.93266,
+        "brier": 0.0984932
+      }
+    },
+    "note": "Trained and tested with observed next-day weather (reanalysis); live use relies on weather forecasts, so live skill is somewhat lower."
+  },
+  "b3_trees": {
+    "campus_tree_canopy_m2": 340074.0,
+    "campus_tree_canopy_ha": 34.0074,
+    "patiala_annual_mean_pm25_ugm3": 43.932,
+    "patiala_years": [
+      2018,
+      2026
+    ],
+    "removal_kg_per_year_campus_trees": {
+      "low": 212.018,
+      "central": 942.304,
+      "high": 5889.4
+    },
+    "plan_new_canopy_m2": 5000.0,
+    "removal_kg_per_year_planting_plan": {
+      "low": 3.11724,
+      "central": 13.8544,
+      "high": 86.59
+    },
+    "assumptions": {
+      "deposition_velocity_cm_s": [
+        0.03,
+        0.1,
+        0.5
+      ],
+      "leaf_area_index": [
+        3.0,
+        4.0,
+        5.0
+      ],
+      "resuspension_share": 0.5,
+      "method": "dry deposition: velocity x concentration x leaf area, minus resuspension (i-Tree style)"
+    },
+    "interpretation": "Trees remove a small, real amount of PM2.5; regional smoke and winter weather dominate concentrations, so greening is mainly a cooling measure with an air-quality co-benefit."
+  },
+  "b4_fire_trend": {
+    "stations": [
+      "Kalal Majra, Khanna - PPCB",
+      "Model Town, Patiala - PPCB",
+      "Punjab Agricultural University, Ludhiana - PPCB",
+      "RIMT University, Mandi Gobindgarh - PPCB"
+    ],
+    "yearly": [
+      {
+        "year": 2018,
+        "days": 233,
+        "observed_pm25": 61.185,
+        "predicted_pm25": 72.684,
+        "without_fires": 50.068,
+        "fire_part": 22.616,
+        "fires_200km": 1331.83,
+        "fires_upwind": 183.155,
+        "unhealthy_share": 0.429,
+        "non_fire_pm25": 38.568
+      },
+      {
+        "year": 2019,
+        "days": 239,
+        "observed_pm25": 74.683,
+        "predicted_pm25": 65.592,
+        "without_fires": 45.986,
+        "fire_part": 19.606,
+        "fires_200km": 1081.84,
+        "fires_upwind": 282.372,
+        "unhealthy_share": 0.544,
+        "non_fire_pm25": 55.077
+      },
+      {
+        "year": 2020,
+        "days": 234,
+        "observed_pm25": 81.847,
+        "predicted_pm25": 74.123,
+        "without_fires": 48.711,
+        "fire_part": 25.412,
+        "fires_200km": 1663.32,
+        "fires_upwind": 547.632,
+        "unhealthy_share": 0.671,
+        "non_fire_pm25": 56.435
+      },
+      {
+        "year": 2021,
+        "days": 224,
+        "observed_pm25": 79.166,
+        "predicted_pm25": 75.786,
+        "without_fires": 51.323,
+        "fire_part": 24.463,
+        "fires_200km": 2007.75,
+        "fires_upwind": 656.116,
+        "unhealthy_share": 0.714,
+        "non_fire_pm25": 54.703
+      },
+      {
+        "year": 2022,
+        "days": 241,
+        "observed_pm25": 74.584,
+        "predicted_pm25": 69.87,
+        "without_fires": 49.391,
+        "fire_part": 20.479,
+        "fires_200km": 1124.32,
+        "fires_upwind": 262.772,
+        "unhealthy_share": 0.647,
+        "non_fire_pm25": 54.104
+      },
+      {
+        "year": 2023,
+        "days": 234,
+        "observed_pm25": 78.003,
+        "predicted_pm25": 67.805,
+        "without_fires": 51.532,
+        "fire_part": 16.273,
+        "fires_200km": 896.0,
+        "fires_upwind": 216.449,
+        "unhealthy_share": 0.65,
+        "non_fire_pm25": 61.73
+      },
+      {
+        "year": 2024,
+        "days": 241,
+        "observed_pm25": 81.441,
+        "predicted_pm25": 69.054,
+        "without_fires": 53.603,
+        "fire_part": 15.45,
+        "fires_200km": 437.108,
+        "fires_upwind": 80.519,
+        "unhealthy_share": 0.763,
+        "non_fire_pm25": 65.99
+      },
+      {
+        "year": 2025,
+        "days": 243,
+        "observed_pm25": 68.937,
+        "predicted_pm25": 63.083,
+        "without_fires": 47.514,
+        "fire_part": 15.569,
+        "fires_200km": 360.568,
+        "fires_upwind": 128.79,
+        "unhealthy_share": 0.634,
+        "non_fire_pm25": 53.368
+      },
+      {
+        "year": 2026,
+        "days": 234,
+        "observed_pm25": 69.362,
+        "predicted_pm25": 67.925,
+        "without_fires": 52.323,
+        "fire_part": 15.602,
+        "fires_200km": 649.004,
+        "fires_upwind": 151.073,
+        "unhealthy_share": 0.547,
+        "non_fire_pm25": 53.761
+      }
+    ],
+    "trends_2018_2026": {
+      "fires_200km": {
+        "sen_slope_per_year": -133.849,
+        "mann_kendall_p": 0.047604,
+        "tau": -0.555556
+      },
+      "observed_pm25": {
+        "sen_slope_per_year": -0.0672894,
+        "mann_kendall_p": 0.916965,
+        "tau": -0.0555556
+      },
+      "fire_part": {
+        "sen_slope_per_year": -0.977904,
+        "mann_kendall_p": 0.047604,
+        "tau": -0.555556
+      },
+      "non_fire_pm25": {
+        "sen_slope_per_year": 0.875451,
+        "mann_kendall_p": 0.916965,
+        "tau": 0.0555556
+      },
+      "unhealthy_share": {
+        "sen_slope_per_year": 0.0148483,
+        "mann_kendall_p": 0.602168,
+        "tau": 0.166667
+      }
+    },
+    "spearman_fires_vs_fire_contribution": {
+      "rho": 0.966667,
+      "p": 2.15503e-05
+    },
+    "spearman_fires_vs_observed_pm25": {
+      "rho": 0.283333,
+      "p": 0.46003
+    },
+    "change_2018_19_to_2025_26_pct": {
+      "fires_200km": -58.1726,
+      "fire_part": -26.1748,
+      "observed_pm25": 1.79006,
+      "non_fire_pm25": 14.3987
+    },
+    "note": "Nine seasons only, so trend p-values have low power; the year-by-year table is the main evidence. Fire contribution comes from leave-one-year-out models, so each year is estimated without its own data."
+  }
+}

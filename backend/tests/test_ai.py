@@ -268,6 +268,51 @@ def test_multiple_tools_in_one_turn_and_the_most_specific_visual(client, ai):
     assert [item.id for item in function_responses(fake.requests[1])] == ["call-0", "call-1"]
 
 
+def test_air_quality_model_tools_read_the_saved_results(client, ai):
+    from app import ml_results
+    from app.ai.tools import TOOLS
+
+    saved = json.loads((ml_results.ML_DIR / "air_summary.json").read_text(encoding="utf-8"))
+    assert len(TOOLS) == 17
+    assert {"get_air_quality_drivers", "get_fire_trend", "get_smoke_warning", "get_tree_air_benefit"} <= set(TOOLS)
+    fake = ai(
+        call_response(("get_air_quality_drivers", {"station": "Patiala"}), ("get_fire_trend", {}),
+                      ("get_smoke_warning", {}), ("get_tree_air_benefit", {})),
+        text_response("Crop fires add a model-estimated share of October-November PM2.5."),
+    )
+    body = ask(client, "How much of the smog comes from crop fires?", context={"page": "air-quality"}).json()
+    assert [tool["status"] for tool in body["tools_used"]] == ["ok"] * 4
+    sent = {item.name: item.response for item in function_responses(fake.requests[1])}
+    drivers = sent["get_air_quality_drivers"]
+    b1 = saved["b1_drivers"]["fire_contribution_oct_nov"]
+    assert drivers["fire_contribution_oct_nov"]["share_of_oct_nov_pm25"] == round(b1["share_of_predicted_pm25"], 3)
+    assert drivers["season_2026"]["station"].startswith("Model Town, Patiala")
+    assert "not a priority criterion" in drivers["priority_effect"]
+    trend = sent["get_fire_trend"]
+    assert trend["finding"].startswith("Fewer crop fires have not meant cleaner")
+    assert trend["mann_kendall_and_sen_slope"]["fires_200km"]["mann_kendall_p"] == saved["b4_fire_trend"]["trends_2018_2026"]["fires_200km"]["mann_kendall_p"]
+    warning = sent["get_smoke_warning"]
+    assert warning["data_mode"].startswith("NOT a live forecast") and len(warning["stations"]) == 4
+    trees = sent["get_tree_air_benefit"]
+    assert trees["level"].startswith("Physical ESTIMATE")
+    assert trees["pm25_removed_by_campus_trees_kg_per_year"]["low"] < trees["pm25_removed_by_campus_trees_kg_per_year"]["high"]
+    assert {"air-drivers", "air-fire-trend", "air-warning", "air-trees"} <= {item["id"] for item in body["evidence"]}
+
+
+def test_air_quality_tools_reject_unknown_monitors_and_report_missing_results(client, ai, monkeypatch):
+    from app import ml_results
+
+    fake = ai(call_response(("get_air_quality_drivers", {"station": "Delhi"})), text_response("Not available."))
+    ask(client, "What about Delhi?")
+    error = function_responses(fake.requests[1])[0].response["error"]
+    assert error.startswith("Unknown or ambiguous monitor 'Delhi'") and "Patiala" in error
+
+    monkeypatch.setattr(ml_results, "ML_DIR", Path("does-not-exist"))
+    fake = ai(call_response(("get_fire_trend", {})), text_response("Not available."))
+    ask(client, "Did fires fall?")
+    assert "python -m ml.air_models" in function_responses(fake.requests[1])[0].response["error"]
+
+
 def test_invalid_tool_arguments_and_unknown_zone_are_returned_to_the_model(client, ai):
     fake = ai(
         call_response(("get_zone_details", {"zone_id": "Z99"}), ("get_zone_details", {"zone_id": "Z01", "drop": True})),
@@ -354,6 +399,17 @@ def test_page_context_is_validated_and_described_to_the_model(client, ai):
     assert "unknown comparison zone 'Z99'" in body["context_notes"]
     assert "unsupported air-quality range" in body["context_notes"]
     assert {"invalid scenario weight 'evil'", "invalid scenario weight 'built_up'"} <= set(body["context_notes"])
+
+
+def test_air_quality_monitor_context_is_validated(client, ai):
+    fake = ai(text_response("Context received."))
+    body = ask(client, "Explain this season", context={"page": "air-quality", "air_quality_range_hours": 48, "air_quality_station": "Khanna"}).json()
+    assert body["context_used"]["air_quality_station"] == "Khanna"
+    assert "Air Quality monitor shown for the 2026 season: Khanna" in user_text(fake.requests[0])
+    fake = ai(text_response("Context received."))
+    body = ask(client, "Explain this season", context={"page": "air-quality", "air_quality_station": "Delhi"}).json()
+    assert body["context_used"]["air_quality_station"] is None
+    assert "unknown air-quality monitor 'Delhi'" in body["context_notes"]
 
 
 def test_unknown_selected_zone_is_ignored_not_trusted(client, ai):

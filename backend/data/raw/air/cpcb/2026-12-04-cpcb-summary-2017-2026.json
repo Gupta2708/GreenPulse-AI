@@ -1,0 +1,343 @@
+{
+  "source": "CPCB CAAQMS Data Repository (airquality.cpcb.gov.in), 1-hour raw files, 4 PPCB stations",
+  "hourly_rows": 337264,
+  "daily_rows": 14168,
+  "qc_rules": {
+    "drop": "value <= 0 or >= 999",
+    "stuck_run_hours": 6,
+    "min_valid_hours_per_day": 18
+  },
+  "qc_removed_hours": {
+    "pm25": {
+      "nonpositive_or_999": 100,
+      "stuck_runs": 854
+    },
+    "pm10": {
+      "nonpositive_or_999": 176,
+      "stuck_runs": 916
+    },
+    "no2": {
+      "nonpositive_or_999": 1,
+      "stuck_runs": 4547
+    },
+    "so2": {
+      "nonpositive_or_999": 35,
+      "stuck_runs": 952
+    },
+    "co_mg": {
+      "nonpositive_or_999": 14645,
+      "stuck_runs": 4448
+    },
+    "o3": {
+      "nonpositive_or_999": 0,
+      "stuck_runs": 4260
+    },
+    "nh3": {
+      "nonpositive_or_999": 1,
+      "stuck_runs": 7290
+    }
+  },
+  "valid_pm25_days_by_station_year": {
+    "Kalal Majra, Khanna - PPCB": {
+      "2017": 0,
+      "2018": 238,
+      "2019": 338,
+      "2020": 358,
+      "2021": 358,
+      "2022": 359,
+      "2023": 347,
+      "2024": 348,
+      "2025": 352,
+      "2026": 306
+    },
+    "Model Town, Patiala - PPCB": {
+      "2017": 0,
+      "2018": 286,
+      "2019": 357,
+      "2020": 362,
+      "2021": 359,
+      "2022": 355,
+      "2023": 363,
+      "2024": 363,
+      "2025": 355,
+      "2026": 322
+    },
+    "Punjab Agricultural University, Ludhiana - PPCB": {
+      "2017": 95,
+      "2018": 336,
+      "2019": 349,
+      "2020": 359,
+      "2021": 353,
+      "2022": 359,
+      "2023": 363,
+      "2024": 361,
+      "2025": 361,
+      "2026": 297
+    },
+    "RIMT University, Mandi Gobindgarh - PPCB": {
+      "2017": 98,
+      "2018": 328,
+      "2019": 308,
+      "2020": 298,
+      "2021": 316,
+      "2022": 334,
+      "2023": 323,
+      "2024": 325,
+      "2025": 314,
+      "2026": 252
+    }
+  },
+  "oct_nov_valid_station_days_by_year": {
+    "2017": 73,
+    "2018": 233,
+    "2019": 239,
+    "2020": 234,
+    "2021": 224,
+    "2022": 241,
+    "2023": 234,
+    "2024": 241,
+    "2025": 243,
+    "2026": 242
+  },
+  "aqi_backup": "2026-12-04-cpcb-aqi-hourly/daily-patiala-2018-2024.csv (CPCB AQI Repository)",
+  "checks": "Station/year of every file checked: duplicate hashes removed; 2022-2026 files vs OpenAQ (r 0.91-0.99); 2018-2021 Patiala vs Patiala AQI (r 0.82-0.94)",
+  "files": [
+    {
+      "file": "2026-12-04-cpcb-hourly-raw-2022-2026.csv.gz",
+      "used": true
+    },
+    {
+      "file": "Raw_Data_2022_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8658,
+      "rows_wrong_year": 0,
+      "first": "2022-01-01 00:00:00",
+      "last": "2022-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2023_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8694,
+      "rows_wrong_year": 0,
+      "first": "2023-01-01 00:00:00",
+      "last": "2023-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2024_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8721,
+      "rows_wrong_year": 0,
+      "first": "2024-01-01 00:00:00",
+      "last": "2024-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2025_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8663,
+      "rows_wrong_year": 0,
+      "first": "2025-01-01 00:00:00",
+      "last": "2025-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2026_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 7215,
+      "rows_wrong_year": 0,
+      "first": "2026-01-01 00:00:00",
+      "last": "2026-12-02 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2017_site_1437_model_town_patiala_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2017-01-01 00:00:00",
+      "last": "2017-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2018_site_1437_model_town_patiala_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2018-01-01 00:00:00",
+      "last": "2018-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2019_site_1437_model_town_patiala_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2019-01-01 00:00:00",
+      "last": "2019-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2020_site_1437_model_town_patiala_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8784,
+      "rows_wrong_year": 0,
+      "first": "2020-01-01 00:00:00",
+      "last": "2020-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2021_site_1437_model_town_patiala_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2021-01-01 00:00:00",
+      "last": "2021-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2026_site_1437_model_town_patiala_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 7906,
+      "rows_wrong_year": 0,
+      "first": "2026-01-01 00:00:00",
+      "last": "2026-12-03 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2017_site_255_rimt_university_mandi_gobindgarh_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 5880,
+      "rows_wrong_year": 0,
+      "first": "2017-05-01 00:00:00",
+      "last": "2017-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2018_site_255_rimt_university_mandi_gobindgarh_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2018-01-01 00:00:00",
+      "last": "2018-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2019_site_255_rimt_university_mandi_gobindgarh_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2019-01-01 00:00:00",
+      "last": "2019-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2020_site_255_rimt_university_mandi_gobindgarh_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8784,
+      "rows_wrong_year": 0,
+      "first": "2020-01-01 00:00:00",
+      "last": "2020-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2021_site_255_rimt_university_mandi_gobindgarh_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2021-01-01 00:00:00",
+      "last": "2021-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2017_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 3150,
+      "rows_wrong_year": 0,
+      "first": "2017-05-01 19:00:00",
+      "last": "2017-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2018_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8342,
+      "rows_wrong_year": 0,
+      "first": "2018-01-01 00:00:00",
+      "last": "2018-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2019_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8640,
+      "rows_wrong_year": 0,
+      "first": "2019-01-01 00:00:00",
+      "last": "2019-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2020_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8640,
+      "rows_wrong_year": 0,
+      "first": "2020-01-01 08:00:00",
+      "last": "2020-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2021_site_253_punjab_agricultural_university_ludhiana_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8541,
+      "rows_wrong_year": 0,
+      "first": "2021-01-01 00:00:00",
+      "last": "2021-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2017_site_1450_kalal_majra_khanna_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2017-01-01 00:00:00",
+      "last": "2017-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2018_site_1450_kalal_majra_khanna_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2018-01-01 00:00:00",
+      "last": "2018-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2019_site_1450_kalal_majra_khanna_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2019-01-01 00:00:00",
+      "last": "2019-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2020_site_1450_kalal_majra_khanna_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8784,
+      "rows_wrong_year": 0,
+      "first": "2020-01-01 00:00:00",
+      "last": "2020-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2021_site_1450_kalal_majra_khanna_ppcb_1Hr.csv",
+      "used": true,
+      "rows": 8760,
+      "rows_wrong_year": 0,
+      "first": "2021-01-01 00:00:00",
+      "last": "2021-12-31 23:00:00"
+    },
+    {
+      "file": "Raw_Data_2017_site_1437_model_town_patiala_ppcb_1Hr (1).csv",
+      "used": false,
+      "reason": "identical to the Ludhiana file of that year"
+    },
+    {
+      "file": "Raw_Data_2018_site_1437_model_town_patiala_ppcb_1Hr (1).csv",
+      "used": false,
+      "reason": "identical to the Ludhiana file of that year"
+    },
+    {
+      "file": "Raw_Data_2019_site_1437_model_town_patiala_ppcb_1Hr (1).csv",
+      "used": false,
+      "reason": "identical to the Ludhiana file of that year"
+    },
+    {
+      "file": "Raw_Data_2020_site_1437_model_town_patiala_ppcb_1Hr (1).csv",
+      "used": false,
+      "reason": "identical to the Ludhiana file of that year"
+    },
+    {
+      "file": "Raw_Data_2021_site_1437_model_town_patiala_ppcb_1Hr (1).csv",
+      "used": false,
+      "reason": "identical to the Ludhiana file of that year"
+    }
+  ]
+}

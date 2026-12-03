@@ -17,7 +17,8 @@ def data_dirs(tmp_path, monkeypatch):
     """Isolated copies of the committed raw datasets plus an empty processed dir."""
     raw = tmp_path / "raw"
     processed = tmp_path / "processed"
-    shutil.copytree(REPO_RAW_DIR, raw)
+    # The Part B air data (~100 MB) is not used by the API tests; skip it to keep temp copies small.
+    shutil.copytree(REPO_RAW_DIR, raw, ignore=shutil.ignore_patterns("air"))
     processed.mkdir()
     monkeypatch.setattr(config, "RAW_DATA_DIR", raw)
     monkeypatch.setattr(config, "PROCESSED_DATA_DIR", processed)
