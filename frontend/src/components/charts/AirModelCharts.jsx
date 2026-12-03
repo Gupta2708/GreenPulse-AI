@@ -13,7 +13,7 @@ function useAxes(palette) {
   return {
     grid: <CartesianGrid vertical={false} stroke={palette.grid} />,
     tick: { fill: palette.text, fontSize: 12 },
-    legend: <Legend verticalAlign="top" align="right" height={36} wrapperStyle={{ fontSize: 12, color: palette.text }} />,
+    legend: <Legend verticalAlign="top" align="right" wrapperStyle={{ fontSize: 12, color: palette.text, paddingBottom: 8 }} />,
     tooltipProps: { cursor: { fill: palette.grid, fillOpacity: 0.4 }, allowEscapeViewBox: { x: false, y: true }, wrapperStyle: { zIndex: 5, pointerEvents: "none" }, isAnimationActive: false },
   };
 }
