@@ -21,6 +21,7 @@ from minutes to a few hours.
 | Script | Module | Needs you to | Output files | Typical runtime |
 |---|---|---|---|---|
 | `01_landcover_classifier.js` | M5 land-cover ML | **Label points first** (≈80–100 per class, 7 classes) | `gp_landcover_samples_2025.csv`, `gp_landcover_metrics_2025.csv`, `gp_landcover_rf_map_2025.tif`, `gp_cells_landcover_rf_2025.csv` | 10–40 min |
+| `01a_save_my_labels.js` | M5 helper | Only if labelling in parallel on separate accounts: saves your points as a shareable asset | asset `gp_labels_<name>` | 1 min |
 | `02_lst_heat_cells.js` | M6 heat island | Nothing, just run | `gp_cells_lst_summer_2014_2025.csv`, `gp_city_lst_sample_2023_2025.csv`, `gp_city_lst_summer_mean_2023_2025.tif` | 10–30 min |
 | `03_monthly_ndvi_cells.js` | M1/M4 monthly series | Nothing, just run | `gp_cells_monthly_ndvi_2019_2025.csv` | 20–60 min |
 

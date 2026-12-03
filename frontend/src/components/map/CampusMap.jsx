@@ -152,11 +152,13 @@ export default function CampusMap({
   opacity = 0.75,
   onSelectZone,
   onSelectCell,
+  layerConfigs = null,
 }) {
   const { resolvedTheme } = useTheme();
   const { reducedMotion, preferences } = usePreferences();
   const [resetSignal, setResetSignal] = useState(0);
-  const config = LAYER_CONFIGS[activeLayer] || LAYER_CONFIGS.priority;
+  // Views with their own layers (e.g. ML Intelligence) pass them in; the default is the shared set.
+  const config = (layerConfigs && layerConfigs[activeLayer]) || LAYER_CONFIGS[activeLayer] || LAYER_CONFIGS.priority;
   const isZone = config.source === "zone";
 
   const zones = useMemo(() => (zoneGeojson ? validFeatureCollection(zoneGeojson) : null), [zoneGeojson]);
@@ -204,7 +206,7 @@ export default function CampusMap({
     }
     return tooltipNode(`${properties.cell_id ?? "Cell"} · ${properties.zone_name ?? ""}`, [
       `${config.label}: ${formatLayerValue(config, properties[config.field])}`,
-      "50 m cell indicator (not a priority score)",
+      config.tooltipNote || "50 m cell indicator (not a priority score)",
     ]);
   };
 

@@ -1,4 +1,4 @@
-import { Columns3, FlaskConical, LayoutDashboard, Lightbulb, LineChart, Map, Wind } from "lucide-react";
+import { BrainCircuit, Columns3, FlaskConical, LayoutDashboard, Lightbulb, LineChart, Map, Wind } from "lucide-react";
 
 export const NAV_ITEMS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -7,6 +7,7 @@ export const NAV_ITEMS = [
   { id: "air-quality", label: "Air Quality", icon: Wind },
   { id: "compare", label: "Zone Comparison", icon: Columns3 },
   { id: "scenario", label: "Scenario Lab", icon: FlaskConical },
+  { id: "ml", label: "ML Intelligence", icon: BrainCircuit },
   { id: "insights", label: "Insights & Methodology", icon: Lightbulb },
 ];
 

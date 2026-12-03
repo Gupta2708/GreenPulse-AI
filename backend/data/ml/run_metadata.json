@@ -8,21 +8,23 @@
     "M4 forecast",
     "M5 land cover (waiting for export gp_landcover_samples_*.csv (gee/01))",
     "M6 heat island (done)",
-    "M1b monthly trends (done)"
+    "M1b monthly trends (done)",
+    "M8 decision + planting optimiser (done)"
   ],
-  "run_at_utc": "2026-11-29T11:40:14+00:00",
+  "run_at_utc": "2026-12-03T07:31:30+00:00",
   "seed": 42,
   "dataset_sha256": {
     "master": "3026b0763f71b80d7aa38047d817aa3759e43cd8743c081f5054b73a932dae68",
     "sentinel2": "fd5ec67cc3ed1a4b6dd425803290d593e3dd2dd4791b91ddfedb0476051f88ab",
-    "landsat": "a7e78e8232dcbff41708f4f920690772a7a20cc075fbd1ce651c7619e4328d0b"
+    "landsat": "a7e78e8232dcbff41708f4f920690772a7a20cc075fbd1ce651c7619e4328d0b",
+    "decision_config": "15b693655d3b90b0bd713b6480316b875d216054dd5791b93edb6d65fa7b3de7"
   },
   "versions": {
-    "python": "3.10.12",
-    "pandas": "2.3.3",
-    "numpy": "2.2.6",
-    "scikit-learn": "1.7.2",
-    "scipy": "1.15.3"
+    "python": "3.13.18",
+    "pandas": "2.2.3",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.6.1",
+    "scipy": "1.16.3"
   },
   "settings": {
     "SEED": 42,

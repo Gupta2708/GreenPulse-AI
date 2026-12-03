@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-export const VIEW_IDS = ["overview", "map", "trends", "air-quality", "compare", "scenario", "insights", "report"];
+export const VIEW_IDS = ["overview", "map", "trends", "air-quality", "compare", "scenario", "ml", "insights", "report"];
 
 /** Parse "#/map?zone=Z01&layer=ndvi" into { view, params }. Unknown views fall back to overview. */
 export function parseHash(hash) {

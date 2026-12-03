@@ -38,7 +38,7 @@ SERVER_NAME = "greenpulse-ai"
 INSTRUCTIONS = (
     "Read-only environmental data for the GreenPulse AI campus analysis (TIET, Patiala, India): five analysis "
     "zones and 447 usable 50 m cells. Official priority scores are zone-level and rule-based (not machine "
-    "learning). PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates, not campus sensor readings and not "
+    "learning); a separate experimental offline ML layer is available through the get_ml_* and get_planting_plan tools. PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates, not campus sensor readings and not "
     "an official AQI. Sentinel-2 and Landsat histories are separate datasets. Scenario results are hypothetical. "
     "Every tool result includes its sources under 'evidence'."
 )

@@ -83,6 +83,8 @@ persistence ("same as last year"); 5-fold spatial-block (150 m) holdout.
 | Absolute NDVI | 0.0527 | Random Forest | **0.0480** | 0.79 | [−0.0071, −0.0022] → **better** |
 | Relative to campus mean | 0.0449 | Ridge | 0.0511 | 0.78 | [+0.0039, +0.0085] → worse |
 
+- **Colab run (29 Nov, with XGBoost + SHAP):** XGBoost absolute MAE 0.0491 (R² 0.79, CI vs persistence [−0.0061, −0.0012], also beats persistence); relative 0.0510 (does not). Every non-XGBoost number reproduced *exactly* on a different machine (Python 3.13, scikit-learn 1.6.1), which confirms the pipeline is reproducible.
+- SHAP (mean |value|, absolute model): last-year NDVI 0.087, history mean 0.029, last-year Landsat NDVI 0.007, NDVI two years back 0.003. The forecast leans mainly on persistence, plus a pull toward each cell's long-run average.
 - Absolute target: Random Forest gives **9 % skill over persistence**, also on unseen spatial blocks (0.0489 vs 0.0527). Gradient boosting is close behind (0.0486).
 - Relative target: no model beats persistence. Reported as a negative result: cell rankings relative to the campus are very persistent year to year.
 - Most important features (permutation, 2025 test): last-year NDVI, long-run NDVI mean, last-year Landsat NDVI.
@@ -110,6 +112,9 @@ blocks of ~1 km, 5-fold spatial-block cross-validation):
 | Ridge (all features) | 0.87 | 1.13 | 0.64 |
 | **Random Forest** | **0.83** | **1.07** | **0.68** |
 | Hist. gradient boosting | 0.84 | 1.08 | 0.67 |
+| **XGBoost (Colab run, best)** | **0.825** | **1.06** | **0.68** |
+
+SHAP for XGBoost (mean |value|, °C): NDBI 0.84, Dynamic World bare 0.32, MNDWI 0.20, NDVI 0.15, grass 0.15. The built-up signal drives most of the temperature differences.
 
 - NDVI vs LST: **r = −0.73**. Simple association: **−1.34 °C per +0.1 NDVI** (95 % CI −1.44 to −1.22).
 - NDVI and NDBI are almost mirror images in Patiala (r = −0.91), so they cannot be fully separated. Holding NDBI, MNDWI and elevation fixed, the NDVI coefficient is −0.35 °C per +0.1 NDVI (CI −0.67 to −0.002). Most important feature in the Random Forest: NDBI (built-up), then bare ground, NDVI, cropland.
@@ -140,6 +145,127 @@ Figures: `10_city_ndvi_vs_lst.png`, `11_heat_model_cv.png`
 
 Figure: `12_monthly_2024_anomaly.png`
 
+## M8 — Decision engine and planting optimiser
+
+Code: `backend/ml/decision.py`. All settings are in `backend/ml/decision_config.json`
+(AHP judgements, number of trees, canopy, space rules). Outputs: `cell_priority.csv`,
+`planting_plan.csv`, `planting_budget_curve.csv`, `decision_summary.json`.
+
+**Criteria (403 cells, each scaled 0–100):** summer surface temperature (M6),
+vegetation deficit (1 − NDVI), confirmed decline (152 cells significant in the
+monthly test with a negative yearly slope), built-up index (NDBI).
+
+**AHP weights (team draft, waiting for the mentor's judgements):** heat 0.35,
+vegetation deficit 0.35, confirmed decline 0.19, built-up 0.11. Consistency ratio
+0.004 (acceptable below 0.10). Form for the mentor: `docs/2026-11-29-ahp-judgement-form.md`.
+
+**Robustness**
+
+| Check | Result |
+|---|---|
+| 2,000 random weight draws (Dirichlet around the AHP weights) | median rank correlation with the base ranking 0.99; top-40 overlap 0.75 on average |
+| Cells in the top 40 in ≥ 80 % of draws | 27 (a robust core for planting) |
+| TOPSIS (independent method), same weights | rank correlation 0.98; top-40 overlap 0.45 |
+| Equal weights | rank correlation 0.97; top-40 overlap 0.67 |
+
+The overall ranking is very stable; the exact top-40 membership depends partly
+on method and weights. That is why the plan uses each cell's probability of
+being in the top 40, not a single rank.
+
+**Comparison with the official 5-zone score**
+
+| Zone | Official rank (endpoint decline, Dynamic World) | New rank (cell-level, measured heat, confirmed decline) | Top-40 cells |
+|---|---|---|---|
+| Central (Z03) | 3 | **1** | 13 |
+| South-West (Z05) | 2 | 2 | 3 |
+| North-East (Z02) | 5 | **3** | 9 |
+| South-East (Z04) | 4 | 4 | 11 |
+| North-West (Z01) | **1** | **5** | 4 |
+
+- North-West drops from 1st to 5th: its official top rank came mainly from the 2018-vs-2025 NDVI drop, which M1 showed is mostly noise plus the 2024 campus-wide dip.
+- Central rises to 1st: it is the least green, most built-up and second-hottest zone.
+- North-East is the **hottest zone in summer** (42.6 °C mean LST) even though it looks greenest in Oct–Dec. A likely explanation is open lawns and grounds that dry out before the monsoon. This is worth checking on the ground; it is the kind of finding a zone-level NDVI score cannot show.
+
+**Planting optimiser (mixed-integer linear programme, scipy / HiGHS)**
+
+Decision: how many trees in which cells. Maximises priority-weighted cooling
+for a given number of trees, subject to per-cell space, at least 10 trees per
+site, and no zone getting more than 40 % of the trees.
+
+Expected cooling uses the campus panel estimate (−3.69 °C per NDVI unit, 95 % CI
+−4.72 to −2.73), 25 m² canopy per tree and canopy NDVI 0.65.
+
+| 200 trees (default; space from the land-cover classifier) | Result |
+|---|---|
+| Plan | **200 trees in 9 sites**, 5,000 m² new canopy |
+| Expected cooling in planted cells | **−0.35 °C on average** (up to −0.82 °C) |
+| Campus-wide average | −0.008 °C: cooling is local |
+| vs greedy "highest priority first" | **+5.3 %** priority-weighted benefit, same number of trees |
+| vs random sites | +156 % |
+| Effect of the 40 % zone-fairness rule | 3.8 % of the benefit |
+| Trees by zone | Central 80, North-West 80, North-East 28, South-West 12, South-East 0 |
+
+Space per cell now comes from the land-cover classifier (half of each cell's
+grass + bare area; 121 cells can take a site of at least 10 trees), so sites
+take 10–47 trees instead of a flat 10.
+
+**Limits to state:** cooling is an association from 12 summers of
+panel data, not a controlled experiment; benefits assume trees reach ~25 m²
+canopy (about 5+ years).
+
+Figures: `15_priority_map.png`, `16_rank_stability_map.png`, `17_planting_plan_map.png`, `18_tree_budget_curve.png`
+
+## Dashboard: ML Intelligence page
+
+New page **ML Intelligence** (sidebar, `#/ml`), clearly labelled experimental and
+separate from the official score:
+
+- **Key findings**: headline numbers from the saved pipeline run.
+- **Cell-level map** with 7 layers: ML priority, robustness (top-40 probability),
+  real trend (Mann-Kendall), clusters, anomalies, summer heat, planting plan.
+  Clicking a cell shows its full ML profile.
+- **Planting optimiser**: choose 50 / 100 / 200 / 500 / 1,000 trees and see the
+  sites on the map, cooling in planted cells, campus average with 95 % CI, gain
+  over greedy, trees by zone, the site table and a CSV export.
+- **Official vs cell-level zone ranking** with rank changes and the AHP weights.
+- **Model cards** for every module (method, data, validation, baseline, metrics,
+  verdict, limits), including the negative forecast result.
+- **Figure gallery** served by the API.
+
+Backend (read-only, never re-trains): `GET /api/ml/summary`, `/api/ml/cells`,
+`/api/ml/cells/{cell_id}`, `/api/ml/plan?trees=N`, `/api/ml/figures/{name}`
+(`backend/app/ml_results.py`, `backend/app/ml_routes.py`). The AI Copilot and MCP
+server gained three read-only tools: `get_ml_results`, `get_cell_ml_profile`,
+`get_planting_plan`.
+
+Tests: backend `tests/test_ml_api.py`; frontend `src/lib/ml.test.js`,
+`src/components/ml/MLView.test.jsx` (frontend suite: 138 passing).
+
+## M5 — Land-cover classifier (Patiala, 3 Dec 2026)
+
+758 hand-labelled points (tree 160, grass 157, crop 111, built 106, road 80,
+bare 72, water 72) over Patiala and its farm belt; 38 Sentinel-1/2 features
+(Oct–Dec composite, whole-year NDVI/NDBI/MNDWI percentiles, summer and monsoon
+NDVI, radar statistics, texture, ~30 m neighbourhood context). Test points =
+243 points in ~1 km spatial blocks never used for training.
+
+| Model (same 243 test points) | 7 classes | 6 classes (road + built) | Kappa (6) |
+|---|---|---|---|
+| **Earth Engine gradient boosting** | **0.802** | **0.852** | **0.814** |
+| Earth Engine random forest | 0.774 | 0.831 | 0.787 |
+| Python gradient boosting (retrained locally) | 0.786 | 0.835 | 0.794 |
+| Python logistic regression (baseline) | 0.819 | 0.860 | 0.824 |
+| ESA WorldCover | — | 0.704 | 0.622 |
+| Google Dynamic World | — | 0.650 | 0.556 |
+
+- **Our classifiers beat Dynamic World by about 19–20 points and ESA WorldCover by about 13–15 points** on the same human-labelled test points.
+- 5-fold spatial-block cross-validation (Python): 0.79–0.80 ± 0.05 for every model, so the differences between our own models are within noise. With the richer features even a linear model does well, which is reported as is.
+- Per-class F1 (Python gradient boosting): tree 0.91, water 1.00, crop 0.81, built 0.68, bare 0.69, grass 0.70, road 0.61. Roads vs roofs is the hardest pair at 10 m.
+- Feature round 2 (seasonal + radar + neighbourhood) raised built F1 from 0.41 to 0.64 and Earth Engine 7-class accuracy from 0.759 to 0.774 (RF) / 0.802 (GBT).
+- Most important features: NDVI seasonal amplitude, monsoon NDVI, NDBI 90th percentile, radar VH.
+- Campus (447 cells): tree 34 %, built 35 %, grass 13 %, road 10 %, bare 7 %, water 1 %. Dynamic World called 278 cells exactly 100 % built-up; our classifier puts only 51 cells above 90 % built + road. 160 cells have more than 10 % open (grass + bare) space.
+- Limits: one person labelled from imagery; Google basemap dates differ from the 2025 Sentinel-2 data.
+
 ## What this changes in the project story
 
 1. The current endpoint-based decline factor overstates loss (101 vs 30 cells) and is hit by the 2024 campus-wide drop. Proposal: replace it with Sen's slope where Mann-Kendall p < 0.05.
@@ -148,7 +274,8 @@ Figure: `12_monthly_2024_anomaly.png`
 
 ## Module status
 
-M6 and M1b are done (results above). Only M5 is waiting, for the labelled points.
+All modules are done: M0–M6, M1b and M8. The planting optimiser now uses the
+land-cover classifier's grass + bare area per cell.
 
 The Python side is implemented in `backend/ml/gee_models.py` and tested on
 synthetic data with known answers. It runs automatically once the CSVs are in

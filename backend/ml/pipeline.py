@@ -43,9 +43,10 @@ def _write_json(path: Path, payload) -> None:
 
 
 def run(raw_dir: Path | None = None, output_dir: Path | None = None, figures: bool = True,
-        forecast: bool = True, gee: bool = True) -> dict:
+        forecast: bool = True, gee: bool = True, decision: bool = True) -> dict:
     output_dir = Path(output_dir or config.ML_OUTPUT_DIR)
     output_dir.mkdir(parents=True, exist_ok=True)
+    config.FIGURE_DIR = output_dir / "figures" if figures else None  # used for SHAP plots
 
     data = load_cell_data(raw_dir)
 
@@ -84,6 +85,20 @@ def run(raw_dir: Path | None = None, output_dir: Path | None = None, figures: bo
 
         extra_modules = run_gee_models(output_dir, master, gee_dir=Path(raw_dir or config.RAW_DIR) / "gee")
 
+    decision_summary = None
+    if decision:
+        from .decision import run_decision
+
+        try:
+            decision_summary = run_decision(output_dir, figures=figures)
+        except Exception as exc:  # report, never hide
+            decision_summary = {"status": f"failed: {exc}"}
+        # the AHP config is part of the result; keep its hash with the run
+        from .data import file_sha256
+        from .decision import CONFIG_PATH
+
+        data.hashes["decision_config"] = file_sha256(CONFIG_PATH)
+
     import sklearn
     import scipy
 
@@ -91,7 +106,8 @@ def run(raw_dir: Path | None = None, output_dir: Path | None = None, figures: bo
         "pipeline": "greenpulse-ml-phase2",
         "modules": ["M0 audit", "M1 trends", "M2 clustering", "M3 anomalies"]
         + (["M4 forecast"] if forecast_summary else [])
-        + [f"{k} ({v.get('status')})" for k, v in extra_modules.items()],
+        + [f"{k} ({v.get('status')})" for k, v in extra_modules.items()]
+        + ([f"M8 decision + planting optimiser ({decision_summary.get('status')})"] if decision_summary else []),
         "run_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "seed": config.SEED,
         "dataset_sha256": data.hashes,
@@ -122,5 +138,6 @@ def run(raw_dir: Path | None = None, output_dir: Path | None = None, figures: bo
         "anomalies": anomaly_summary,
         "forecast": forecast_summary,
         "gee_models": extra_modules,
+        "decision": decision_summary,
         "metadata": metadata,
     }

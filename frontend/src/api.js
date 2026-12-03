@@ -97,6 +97,24 @@ export function getLandsatHistory(options) {
   return request("/zones/landsat-history", options);
 }
 
+// ---- Experimental ML results (read-only, produced offline by `python -m ml run`) ----
+
+export function getMlSummary(options) {
+  return request("/api/ml/summary", options);
+}
+
+export function getMlCells(options) {
+  return request("/api/ml/cells", options);
+}
+
+export function getMlPlan(trees, options) {
+  return request(`/api/ml/plan?trees=${encodeURIComponent(trees)}`, options);
+}
+
+export function mlFigureUrl(name) {
+  return `${API_BASE_URL}/api/ml/figures/${encodeURIComponent(name)}`;
+}
+
 // ---- AI Copilot (the Gemini key never reaches the browser; the backend calls Gemini) ----
 
 export function getAiStatus({ verify = false, ...options } = {}) {

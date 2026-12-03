@@ -23,6 +23,7 @@ from .data_loader import (
     write_json,
 )
 from .external_apis import get_environment_data, get_recent_open_meteo
+from .ml_routes import router as ml_router
 from .schemas import HealthResponse, StatusResponse
 from .scoring import DataValidationError, priority_table_for_csv, scoring_methodology
 from .spatial import cell_feature_collection, cell_history_records, spatial_summary
@@ -48,6 +49,8 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.include_router(ai_router)
+# Read-only results of the offline ML phase-2 pipeline (backend/ml); never changes the official score.
+app.include_router(ml_router)
 
 
 @app.exception_handler(DataValidationError)

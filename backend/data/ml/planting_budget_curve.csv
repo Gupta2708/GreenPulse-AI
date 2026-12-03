@@ -1,0 +1,6 @@
+tree_budget,milp_status,trees,sites,milp_objective,campus_mean_cooling_c,hottest_decile_mean_cooling_c,mean_cooling_in_planted_cells_c,campus_mean_cooling_ci95_low_c,campus_mean_cooling_ci95_high_c,greedy_priority_objective,greedy_priority_campus_cooling_c,random_objective_mean
+50,optimal,50,4,1445.50822,-0.00209,-0.00301,-0.2038,-0.00268,-0.00155,1510.37056,-0.00209,459.76924
+100,optimal,100,5,2802.30126,-0.00409,-0.00825,-0.32113,-0.00523,-0.00303,2969.23847,-0.00427,1105.71382
+200,optimal,200,9,5310.58458,-0.00812,-0.00857,-0.35309,-0.01038,-0.00602,5043.00887,-0.00746,2122.56166
+500,optimal,500,20,11445.74487,-0.0188,-0.02733,-0.3666,-0.02403,-0.01392,10683.49499,-0.01669,4781.31807
+1000,optimal,1000,39,19362.85719,-0.03349,-0.04867,-0.33475,-0.04281,-0.0248,19196.37419,-0.03214,10288.64505

@@ -88,7 +88,7 @@ def _fill(train: pd.DataFrame, test: pd.DataFrame, features: list[str]) -> tuple
     return train[features].fillna(med), test[features].fillna(med)
 
 
-def _select_and_test(rows: pd.DataFrame, features: list[str]) -> dict:
+def _select_and_test(rows: pd.DataFrame, features: list[str], target_name: str = "absolute") -> dict:
     grid = regressor_grid()
     train_sel = rows[rows["target_year"] < VALIDATION_YEAR]
     val = rows[rows["target_year"] == VALIDATION_YEAR]
@@ -130,7 +130,10 @@ def _select_and_test(rows: pd.DataFrame, features: list[str]) -> dict:
     best = min(results["models"], key=lambda k: results["models"][k]["validation_2024_mae"])
     results["best_model_by_validation"] = best
     model, Xt = fitted[best]
-    results["best_model_explanation"] = explain(model, Xt, test["target"])
+    results["best_model_explanation"] = explain(
+        model, Xt, test["target"],
+        plot_name=f"13_forecast_shap_{target_name}.png",
+        plot_title=f"SHAP - {best} ({target_name} NDVI, 2025 test)")
     persistence_mae = results["baselines"]["persistence"]["test_2025"]["mae"]
     best_mae = results["models"][best]["test_2025"]["mae"]
     results["best_model_skill_vs_persistence"] = float(1 - best_mae / persistence_mae) if persistence_mae else None
@@ -192,7 +195,7 @@ def run_forecast(master: pd.DataFrame, sentinel2: pd.DataFrame, landsat: pd.Data
     all_preds = []
     for target in ("absolute", "relative"):
         rows = build_rows(s2_pivot, l_pivot, relative=(target == "relative"))
-        result, preds, _ = _select_and_test(rows, features)
+        result, preds, _ = _select_and_test(rows, features, target)
         result["rows"] = {"train_for_test": int((rows["target_year"] < TEST_YEAR).sum()),
                           "test": int((rows["target_year"] == TEST_YEAR).sum())}
         result["spatial_holdout"] = _spatial_holdout(rows, features, coords, result["best_model_by_validation"])

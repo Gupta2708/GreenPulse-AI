@@ -141,5 +141,85 @@ export function layerColor(config, value) {
 
 export function formatLayerValue(config, value) {
   if (config?.id === "priority") return value || "Not ranked";
+  if (config?.valueLabels) {
+    const numeric = toNumber(value);
+    return numeric === null ? "No data" : config.valueLabels[String(numeric)] ?? formatNumber(numeric, config.decimals ?? 0);
+  }
   return formatNumber(value, config?.decimals ?? 1, { suffix: config?.unit || "", signed: Boolean(config?.signed) });
+}
+
+// ---- Experimental ML layers (ML Intelligence view only; never shown as the official score) ----
+
+const REDS = ["#fff5eb", "#fdd0a2", "#fd8d3c", "#d94801", "#7f2704"];
+const PURPLES = ["#f2f0f7", "#cbc9e2", "#9e9ac8", "#756bb1", "#54278f"];
+const HEAT = ["#4575b4", "#91bfdb", "#fee090", "#fc8d59", "#d73027"];
+const CLUSTER_COLORS = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02"];
+
+export const ML_LAYER_ORDER = ["ml_priority", "ml_robust", "ml_trend", "ml_cluster", "ml_anomaly", "ml_heat", "ml_plan"];
+
+/** Layer definitions for the ML Intelligence map. Cluster names come from the pipeline output. */
+export function buildMlLayerConfigs(clusterLabels = {}) {
+  const clusterIds = Object.keys(clusterLabels).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  const ids = clusterIds.length ? clusterIds : [0, 1];
+  const clusterLegend = ids.map((id, index) => ({
+    max: index === ids.length - 1 ? Infinity : id,
+    label: `${id}: ${clusterLabels[String(id)] || `Cluster ${id}`}`,
+    color: CLUSTER_COLORS[index % CLUSTER_COLORS.length],
+  }));
+  const common = { source: "cell", group: "ml", experimental: true };
+  return {
+    ml_priority: {
+      ...common, id: "ml_priority", label: "ML priority", field: "ml_priority_score", decimals: 1, unit: " / 100", legendUnit: " (0–100)",
+      description: "AHP-weighted cell priority from summer heat, low vegetation, confirmed decline and built-up index. Experimental; not the official zone score.",
+      sourceLabel: "M8 decision engine", tooltipNote: "Experimental cell priority (not the official score)",
+      legend: bins(REDS, [20, 40, 60, 80, Infinity], ["0–20", "20–40", "40–60", "60–80", "80–100"]),
+    },
+    ml_robust: {
+      ...common, id: "ml_robust", label: "Robustness", field: "ml_top_k_probability", decimals: 2,
+      description: "Share of 2,000 random weight draws in which the cell stays in the top 40. High = a safe choice whatever the exact weights.",
+      sourceLabel: "M8 Monte Carlo robustness", tooltipNote: "Probability of staying in the top 40",
+      legend: bins(PURPLES, [0.2, 0.4, 0.6, 0.8, Infinity], ["0–0.2", "0.2–0.4", "0.4–0.6", "0.6–0.8", "0.8–1"]),
+    },
+    ml_trend: {
+      ...common, id: "ml_trend", label: "Real trend", field: "ml_trend_code",
+      description: "Mann-Kendall test on 8 Oct–Dec Sentinel-2 composites (2018–2025): only statistically significant trends are coloured.",
+      sourceLabel: "M1 trend test", tooltipNote: "Statistical trend test (p < 0.05)",
+      valueLabels: { "-1": "Significant decline", 0: "No significant trend", 1: "Significant increase" },
+      legend: [
+        { max: -1, label: "Significant decline", color: "#a6611a" },
+        { max: 0, label: "No significant trend", color: "#d9d9d4" },
+        { max: Infinity, label: "Significant increase", color: "#018571" },
+      ],
+    },
+    ml_cluster: {
+      ...common, id: "ml_cluster", label: "Clusters", field: "ml_cluster",
+      description: "K-Means clusters of NDVI level, trend and year-to-year volatility. Data-driven zones, independent of the five drawn zones.",
+      sourceLabel: "M2 clustering", tooltipNote: "Data-driven cluster",
+      valueLabels: Object.fromEntries(ids.map((id) => [String(id), clusterLabels[String(id)] || `Cluster ${id}`])),
+      legend: clusterLegend,
+    },
+    ml_anomaly: {
+      ...common, id: "ml_anomaly", label: "Anomalies", field: "ml_anomaly_score", decimals: 3,
+      description: "Isolation Forest anomaly score. Higher = more unusual vegetation history; a shortlist for imagery or field review.",
+      sourceLabel: "M3 Isolation Forest", tooltipNote: "Anomaly score (review shortlist, not a diagnosis)",
+      legend: bins(PURPLES, [0.42, 0.45, 0.5, 0.55, Infinity], ["≤ 0.42", "0.42–0.45", "0.45–0.50", "0.50–0.55", "> 0.55"]),
+    },
+    ml_heat: {
+      ...common, id: "ml_heat", label: "Summer heat", field: "ml_lst_mean", decimals: 1, unit: " °C",
+      description: "Mean April–June land surface temperature 2014–2025 (Landsat 8/9 thermal; 100 m native, so smoothed at 50 m).",
+      sourceLabel: "M6 Landsat LST", tooltipNote: "Mean summer surface temperature",
+      legend: bins(HEAT, [40.5, 41.3, 42, 42.8, Infinity], ["≤ 40.5 °C", "40.5–41.3 °C", "41.3–42.0 °C", "42.0–42.8 °C", "> 42.8 °C"]),
+    },
+    ml_plan: {
+      ...common, id: "ml_plan", label: "Planting plan", field: "ml_planned_trees", decimals: 0, unit: " trees", legendUnit: "",
+      description: "Trees allocated by the optimiser for the selected number of trees. Decision support for ground review.",
+      sourceLabel: "M8 planting optimiser", tooltipNote: "Optimised allocation (decision support)",
+      legend: [
+        { max: 0, label: "Not planted", color: "#e7e7e0" },
+        { max: 10, label: "10 trees", color: "#74c476" },
+        { max: 20, label: "11–20 trees", color: "#31a354" },
+        { max: Infinity, label: "> 20 trees", color: "#006d2c" },
+      ],
+    },
+  };
 }

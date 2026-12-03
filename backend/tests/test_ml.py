@@ -135,7 +135,11 @@ def test_pipeline_end_to_end_is_reproducible(tmp_path):
 
     meta = json.loads((out1 / "run_metadata.json").read_text())
     assert meta["seed"] == config.SEED
-    assert set(meta["dataset_sha256"]) == {"master", "sentinel2", "landsat"}
+    assert {"master", "sentinel2", "landsat"} <= set(meta["dataset_sha256"])
+    assert "decision_config" in meta["dataset_sha256"]
+    decision_out = json.loads((out1 / "decision_summary.json").read_text())
+    assert decision_out["status"] == "done"
+    pd.testing.assert_frame_equal(pd.read_csv(out1 / "planting_plan.csv"), pd.read_csv(out2 / "planting_plan.csv"))
     summary = json.loads((out1 / "cluster_summary.json").read_text())
     assert summary["selected_k"] in config.CLUSTER_K_RANGE
 

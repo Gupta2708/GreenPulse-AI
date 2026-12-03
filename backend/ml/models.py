@@ -6,6 +6,8 @@ both) and skipped otherwise, so the pipeline always runs with scikit-learn.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
@@ -90,7 +92,8 @@ def paired_bootstrap_mae(y_true, pred_a, pred_b, runs: int = 2000, seed: int = c
     }
 
 
-def explain(model, X: pd.DataFrame, y, max_shap_rows: int = 500) -> dict:
+def explain(model, X: pd.DataFrame, y, max_shap_rows: int = 500, plot_name: str | None = None,
+            plot_title: str = "") -> dict:
     """Permutation importance always; mean |SHAP| for tree models when shap is installed."""
     perm = permutation_importance(model, X, y, n_repeats=20, random_state=config.SEED,
                                   scoring="neg_mean_absolute_error")
@@ -109,7 +112,8 @@ def explain(model, X: pd.DataFrame, y, max_shap_rows: int = 500) -> dict:
             inner = model.steps[-1][1] if hasattr(model, "steps") else model
             sample = X.iloc[:max_shap_rows]
             if hasattr(model, "steps"):
-                explainer = shap.Explainer(model.predict, sample)
+                # model-agnostic explainer; a 100-row background keeps it fast (and silences the max_samples warning)
+                explainer = shap.Explainer(model.predict, shap.sample(sample, 100, random_state=config.SEED))
                 values = explainer(sample).values
             else:
                 values = shap.TreeExplainer(inner).shap_values(sample)
@@ -117,6 +121,19 @@ def explain(model, X: pd.DataFrame, y, max_shap_rows: int = 500) -> dict:
             out["shap_mean_abs"] = {
                 name: float(v) for name, v in sorted(zip(X.columns, mean_abs), key=lambda t: -t[1])
             }
+            fig_dir = getattr(config, "FIGURE_DIR", None)
+            if plot_name and fig_dir is not None:
+                import matplotlib.pyplot as plt
+
+                Path(fig_dir).mkdir(parents=True, exist_ok=True)
+                shap.summary_plot(values, sample, show=False, max_display=12)
+                fig = plt.gcf()
+                if plot_title:
+                    fig.suptitle(plot_title, fontsize=11)
+                fig.tight_layout()
+                fig.savefig(Path(fig_dir) / plot_name, dpi=150, bbox_inches="tight")
+                plt.close(fig)
+                out["shap_figure"] = plot_name
         except Exception as exc:  # pragma: no cover - explanation must never break a run
             out["shap_error"] = str(exc)
     return out

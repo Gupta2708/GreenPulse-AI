@@ -59,7 +59,11 @@ def _write(path: Path, payload: dict) -> None:
 def run_landcover(samples_path: Path, metrics_path: Path | None, cells_path: Path | None,
                   master: pd.DataFrame, output_dir: Path) -> dict:
     df = pd.read_csv(samples_path)
-    features = [f for f in LANDCOVER_FEATURES if f in df.columns]
+    # Use every feature band the Earth Engine export carries (v1 = 24 bands, v2 adds seasonal,
+    # radar and neighbourhood bands); metadata columns are never features.
+    meta = {"lon", "lat", "class", "split", "block_id", "system:index", ".geo"}
+    features = [f for f in LANDCOVER_FEATURES if f in df.columns] + \
+        [c for c in df.columns if c not in meta and c not in LANDCOVER_FEATURES and pd.api.types.is_numeric_dtype(df[c])]
     df = df.dropna(subset=features + ["class"])
     df["class"] = df["class"].astype(int)
     train, test = df[df["split"] == "train"], df[df["split"] == "test"]
@@ -93,8 +97,12 @@ def run_landcover(samples_path: Path, metrics_path: Path | None, cells_path: Pat
                 m = clone(est).fit(df.iloc[tr][features], df.iloc[tr]["class"].map(label_map))
                 p = inverse[m.predict(df.iloc[te][features]).astype(int)]
                 cv_scores.append(float((p == df.iloc[te]["class"]).mean()))
+        merge = {4: 3}  # road -> built, the scheme Dynamic World / WorldCover can be compared on
+        truth_m, pred_m = test["class"].replace(merge), pd.Series(pred, index=test.index).replace(merge)
         results[name] = {
             "test_overall_accuracy": float((pred == test["class"]).mean()),
+            "test_overall_accuracy_merged6": float((pred_m == truth_m).mean()),
+            "test_kappa_merged6": float(cohen_kappa_score(truth_m, pred_m)),
             "test_kappa": float(cohen_kappa_score(test["class"], pred)),
             "test_macro_f1": float(f1_score(test["class"], pred, average="macro")),
             "test_f1_per_class": {CLASS_NAMES[c]: float(f) for c, f in
@@ -213,7 +221,9 @@ def run_heat_city(sample_path: Path) -> dict:
         "features": features,
         "cv_spatial_block_5fold": cv_summary,
         "best_model": best,
-        "best_model_explanation": explain(final, df[features].iloc[:2000], df["lst_c"].iloc[:2000]),
+        "best_model_explanation": explain(final, df[features].iloc[:2000], df["lst_c"].iloc[:2000],
+                                          plot_name="14_heat_shap_city.png",
+                                          plot_title=f"SHAP - {best} (summer land surface temperature)"),
         "ndvi_lst_pearson_r": float(corr.statistic), "ndvi_lst_p": float(corr.pvalue),
         "regression": {
             "columns": reg_cols,

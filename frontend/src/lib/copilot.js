@@ -39,7 +39,7 @@ export function buildCopilotContext({
   const context = { page: view };
   const zoneId = view === "map" ? displayedZoneId : selectedZoneId;
   if (zoneId) context.zone_id = String(zoneId);
-  if (selectedCellId && (view === "map" || view === "trends")) context.cell_id = String(selectedCellId);
+  if (selectedCellId && (view === "map" || view === "trends" || view === "ml")) context.cell_id = String(selectedCellId);
   if (view === "map" && activeLayer) context.map_layer = activeLayer;
   if (view === "trends" && viewContext.trends) {
     context.trend_dataset = viewContext.trends.dataset;

@@ -75,6 +75,7 @@ PAGE_LABELS: dict[str, str] = {
     "air-quality": "Air Quality",
     "compare": "Zone Comparison",
     "scenario": "Scenario Lab",
+    "ml": "ML Intelligence (experimental)",
     "insights": "Insights & Methodology",
     "report": "Printable report",
 }

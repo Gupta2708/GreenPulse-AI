@@ -27,8 +27,9 @@
  *        road  = roads, paved yards    bare  = open soil, construction sites
  *        water = ponds, canals
  *   4. Run. Check the printed accuracy, then RUN all tasks in the Tasks tab.
- *   (Alternative: upload labels as a table asset with a 'class' property and
- *    set LABELS_ASSET below.)
+ *   Working in parallel? Each person labels in their own copy of
+ *   gee/01a_save_my_labels.js, saves the points as an asset, shares it, and
+ *   the asset paths go in LABELS_ASSETS below.
  */
 
 // ===================== SETTINGS =====================
@@ -40,8 +41,10 @@ var CLEAR_THRESHOLD = 0.60;
 var TEST_SHARE = 3;                    // 3 in 10 spatial blocks go to test
 var BLOCK_DEG = 0.01;                  // ~1 km blocks for the spatial split
 var SEED = 42;
-var LABELS_ASSET = null;               // e.g. 'projects/your-project/assets/gp_labels'
-var CITY = ee.Geometry.Rectangle([76.30, 30.26, 76.48, 30.41]);
+// Labels saved by teammates with gee/01a_save_my_labels.js (table assets shared with you).
+// They are merged with any points drawn in this script. Leave [] if everyone labels here.
+var LABELS_ASSETS = [];                // e.g. ['projects/master-imagery-477306-f9/assets/gp_labels_vaibhav']
+var CITY = ee.Geometry.Rectangle([76.28, 30.20, 76.50, 30.43]);  // widened so labels on the southern farm belt (Kulea Majra, Akout) count
 var CLASS_NAMES = ['tree', 'grass', 'crop', 'built', 'road', 'bare', 'water'];
 
 // ===================== CAMPUS ZONES + 50 m GRID =====================
@@ -67,8 +70,7 @@ var cells = campus.coveringGrid(cellProj).map(function (f) {
 
 // ===================== LABELS =====================
 function getLabels() {
-  if (LABELS_ASSET) return ee.FeatureCollection(LABELS_ASSET);
-  var parts = [];
+  var parts = LABELS_ASSETS.map(function (id) { return ee.FeatureCollection(id).select(['class']); });
   if (typeof tree !== 'undefined') parts.push(tree);
   if (typeof grass !== 'undefined') parts.push(grass);
   if (typeof crop !== 'undefined') parts.push(crop);
@@ -124,6 +126,40 @@ var s1 = ee.ImageCollection('COPERNICUS/S1_GRD').filterBounds(CITY)
 var features = season
   .addBands([nd(season, 'B8', 'B4', 'NDVI'), nd(season, 'B11', 'B8', 'NDBI'),
              nd(season, 'B3', 'B11', 'MNDWI'), evi, savi, ndviP, ndviAmp, glcm, s1]);
+
+// ---- v2 features (FEATURE_SET = 'v2'): fixes built-up confused with harvested fields and roads ----
+// 1. Whole-year behaviour of built-up and water indices: roofs stay "built" in every season,
+//    harvested fields look built-like only for a few weeks.
+// 2. Summer (Apr-Jun) and monsoon (Jul-Sep) greenness: wheat and paddy seasons separate crops.
+// 3. Radar through the year: buildings are bright (double bounce) and stable; fields change.
+// 4. Neighbourhood context (~30 m): a roof sits among roofs, a road is a thin line through them.
+var FEATURE_SET = 'v2';   // 'v1' = the original 24 bands
+if (FEATURE_SET === 'v2') {
+  var yearIdx = s2Clear(YEAR + '-01-01', (YEAR + 1) + '-01-01').map(function (img) {
+    return ee.Image.cat([img.normalizedDifference(['B11', 'B8']).rename('ndbi'),
+                         img.normalizedDifference(['B3', 'B11']).rename('mndwi')])
+      .copyProperties(img, ['system:time_start']);
+  });
+  var ndbiP = yearIdx.select('ndbi').reduce(ee.Reducer.percentile([10, 50, 90])).rename(['NDBI_p10', 'NDBI_p50', 'NDBI_p90']);
+  var mndwiP = yearIdx.select('mndwi').reduce(ee.Reducer.percentile([50, 90])).rename(['MNDWI_p50', 'MNDWI_p90']);
+  var ndviSummer = s2Clear(YEAR + '-04-01', YEAR + '-07-01').median().normalizedDifference(['B8', 'B4']).rename('NDVI_summer');
+  var ndviMonsoon = s2Clear(YEAR + '-07-01', YEAR + '-10-01').median().normalizedDifference(['B8', 'B4']).rename('NDVI_monsoon');
+  var s1Year = ee.ImageCollection('COPERNICUS/S1_GRD').filterBounds(CITY)
+    .filterDate(YEAR + '-01-01', (YEAR + 1) + '-01-01')
+    .filter(ee.Filter.eq('instrumentMode', 'IW'))
+    .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))
+    .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))
+    .select(['VV', 'VH']);
+  var vvStats = s1Year.select('VV').reduce(ee.Reducer.percentile([90]).combine(ee.Reducer.stdDev(), null, true))
+    .rename(['VV_p90', 'VV_std']);
+  var vhvv = s1.select('VH').subtract(s1.select('VV')).rename('VH_minus_VV');
+  var base = ee.Image.cat([features.select('NDVI'), features.select('NDBI'), features.select('VV')]);
+  var ctxMean = base.reduceNeighborhood({reducer: ee.Reducer.mean(), kernel: ee.Kernel.square(1)})
+    .rename(['NDVI_ctx_mean', 'NDBI_ctx_mean', 'VV_ctx_mean']);
+  var ctxStd = features.select('NDVI').reduceNeighborhood({reducer: ee.Reducer.stdDev(), kernel: ee.Kernel.square(1)})
+    .rename('NDVI_ctx_std');
+  features = features.addBands([ndbiP, mndwiP, ndviSummer, ndviMonsoon, vvStats, vhvv, ctxMean, ctxStd]);
+}
 var BANDS = features.bandNames();
 print('Feature bands:', BANDS);
 
@@ -143,7 +179,7 @@ print('Train / test points:', train.size(), test.size());
 
 // ===================== MODELS =====================
 var order = ee.List.sequence(0, CLASS_NAMES.length - 1);
-var rf = ee.Classifier.smileRandomForest({numberOfTrees: 300, seed: SEED}).train(train, 'class', BANDS);
+var rf = ee.Classifier.smileRandomForest({numberOfTrees: 500, minLeafPopulation: 2, seed: SEED}).train(train, 'class', BANDS);
 var gbt = ee.Classifier.smileGradientTreeBoost({numberOfTrees: 200, shrinkage: 0.05, seed: SEED}).train(train, 'class', BANDS);
 
 function metrics(cm, name) {

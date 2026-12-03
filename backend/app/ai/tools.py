@@ -19,6 +19,7 @@ from ..data_loader import first_row_from_df, load_optional_dataset, load_require
 from ..external_apis import get_environment_data
 from ..scoring import FACTORS, scenario_scores, scoring_methodology, zone_key
 from ..spatial import cell_feature_collection, cell_history_records, spatial_summary
+from .. import ml_results
 from .methodology import LAYER_INFO, search_methodology
 
 MAX_PAYLOAD_CHARS = 14_000
@@ -35,7 +36,8 @@ LIMITATIONS = [
     "Sentinel-2 (seasonal) and Landsat (annual) are different sensors and are never merged.",
     "Mapped plantable potential is not a validated planting site; interventions need ground review.",
     "No causal link between vegetation change and air quality is claimed or tested.",
-    "The score is rule-based, not machine learning; no ML model, drone validation or species module exists.",
+    "The official zone score is rule-based, not machine learning. A separate offline ML/statistics layer (backend/ml) gives experimental cell-level results; it never changes the official score.",
+    "ML planting plans are decision support for ground review (cooling is an association from satellite data), not verified planting suitability. No drone validation or species module exists.",
 ]
 
 
@@ -192,6 +194,11 @@ class ScenarioArgs(BaseModel):
     built_up_pressure: float | None = Field(default=None, ge=0, le=100)
     tree_gap: float | None = Field(default=None, ge=0, le=100)
     pm_stress: float | None = Field(default=None, ge=0, le=100)
+
+
+class PlanArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trees: int | None = Field(default=None, ge=1, le=100_000)
 
 
 class MethodologyArgs(BaseModel):
@@ -707,6 +714,108 @@ def project_methodology(_: AnalysisSnapshot, args: MethodologyArgs) -> ToolResul
     return ToolResult(payload, evidence)
 
 
+# ---------------------------------------------------------------- ML phase-2 results (offline, experimental)
+
+
+def _ml_unavailable() -> ToolInputError:
+    return ToolInputError("ML results are not available. They are produced offline by `python -m ml run` in the backend folder.")
+
+
+def ml_overview(_: AnalysisSnapshot, __: NoArgs) -> ToolResult:
+    summary = ml_results.ml_summary()
+    if not summary.get("available"):
+        raise _ml_unavailable()
+    cards = [{key: card.get(key) for key in ("id", "name", "kind", "method", "validation", "metrics", "baseline", "verdict", "limitations", "status")}
+             for card in summary.get("model_cards", [])]
+    payload = {
+        "level": "Experimental offline ML/statistics layer; separate from the official rule-based zone score",
+        "run_at_utc": summary.get("run", {}).get("run_at_utc"),
+        "headline_findings": summary.get("headline", []),
+        "model_cards": cards,
+        "zone_ranking_official_vs_new": summary.get("decision", {}).get("official_vs_new"),
+        "ahp_weights": summary.get("decision", {}).get("ahp", {}).get("weights"),
+        "disclaimer": summary.get("disclaimer"),
+    }
+    facts = [{"label": item["label"], "value": item["value"], "unit": "", "detail": item.get("detail"), "source": item.get("source")}
+             for item in summary.get("headline", [])[:6]]
+    evidence = [{"id": "ml-run", "label": "ML phase-2 results", "source": "backend/data/ml (python -m ml run)",
+                 "detail": ", ".join(summary.get("run", {}).get("modules", [])[:8]), "as_of": summary.get("run", {}).get("run_at_utc")}]
+    return ToolResult(payload, evidence, facts)
+
+
+def ml_cell_profile(_: AnalysisSnapshot, args: CellArgs) -> ToolResult:
+    if not ml_results.available():
+        raise _ml_unavailable()
+    row = ml_results.ml_cell(args.cell_id)
+    if row is None:
+        raise ToolInputError(f"No ML results for cell '{args.cell_id}'. Cells under 1,000 m² are excluded from the ML analysis.")
+    labels = ml_results.ml_cells().get("cluster_labels", {})
+    cluster = row.get("ml_cluster")
+    payload = {
+        "cell_id": args.cell_id,
+        "zone_id": row.get("zone_id"),
+        "level": "Experimental ML cell profile (not an official score)",
+        "priority": {"score_0_100": _num(row.get("ml_priority_score"), 1), "rank_of_403": row.get("ml_priority_rank"),
+                     "probability_in_top_40": _num(row.get("ml_top_k_probability"), 2),
+                     "rank_90pct_range": [row.get("ml_rank_p05"), row.get("ml_rank_p95")]},
+        "trend": {"annual_sen_slope_ndvi_per_year": _num(row.get("ml_s2_sen_slope"), 4), "annual_class": row.get("ml_s2_trend"),
+                  "monthly_class": row.get("ml_monthly_trend"), "confirmed_decline": row.get("ml_confirmed_decline_flag"),
+                  "endpoint_change_2018_2025": _num(row.get("ml_endpoint_change"), 3)},
+        "cluster": {"id": cluster, "description": labels.get(str(int(cluster))) if cluster is not None else None},
+        "anomaly": {"score": _num(row.get("ml_anomaly_score"), 3), "rank": row.get("ml_anomaly_rank"),
+                    "flagged": row.get("ml_is_anomaly"), "drivers": row.get("ml_drivers")},
+        "heat": {"mean_summer_lst_c": _num(row.get("ml_lst_mean"), 2), "lst_trend_c_per_year": _num(row.get("ml_lst_sen_slope_c_per_year"), 3)},
+        "planting_plan_default": {"planned_trees": row.get("ml_planned_trees"), "space_limit_trees": row.get("ml_capacity_trees"),
+                                  "expected_cooling_c": _num(row.get("ml_expected_cooling_c"), 3)},
+        "notes": ["Experimental results from the offline ML layer; the official score is zone-level only.",
+                  "Expected cooling is an association from satellite data, not a measured outcome."],
+    }
+    facts = [
+        {"label": "ML priority", "value": _fmt(row.get("ml_priority_score"), 1), "unit": "/100", "detail": f"rank {row.get('ml_priority_rank')} of 403", "source": "M8 decision engine"},
+        {"label": "Top-40 probability", "value": _fmt(row.get("ml_top_k_probability"), 2), "unit": "", "source": "M8 robustness"},
+        {"label": "Summer LST", "value": _fmt(row.get("ml_lst_mean"), 1, " °C"), "unit": "", "source": "M6 Landsat"},
+        {"label": "Annual trend", "value": str(row.get("ml_s2_trend")), "unit": "", "source": "M1 Mann-Kendall"},
+    ]
+    evidence = [{"id": f"ml-cell-{args.cell_id}", "label": f"ML profile {args.cell_id}", "source": "backend/data/ml/cell_priority.csv and related outputs",
+                 "detail": "Experimental cell-level results", "as_of": None}]
+    return ToolResult(payload, evidence, facts)
+
+
+def planting_plan(_: AnalysisSnapshot, args: PlanArgs) -> ToolResult:
+    summary = ml_results.ml_summary()
+    if not summary.get("available"):
+        raise _ml_unavailable()
+    budgets = summary.get("planting", {}).get("tree_budgets", [])
+    trees = args.trees or summary.get("planting", {}).get("default_tree_budget")
+    plan = ml_results.ml_plan(int(trees)) if trees else None
+    if plan is None:
+        raise ToolInputError(f"No precomputed plan for {trees} trees. Available numbers of trees: {budgets}.")
+    m = plan["metrics"]
+    payload = {
+        "level": "Experimental decision support for ground review (not verified planting suitability)",
+        "tree_budget": plan["tree_budget"],
+        "trees": m.get("trees"), "site_count": m.get("sites"),
+        "mean_cooling_in_planted_cells_c": _num(m.get("mean_cooling_in_planted_cells_c"), 3),
+        "campus_mean_cooling_c": _num(m.get("campus_mean_cooling_c"), 4),
+        "objective_vs_greedy_highest_priority": {"optimiser": _num(m.get("milp_objective"), 1), "greedy": _num(m.get("greedy_priority_objective"), 1)},
+        "trees_by_zone": plan.get("trees_by_zone"),
+        "top_sites": [{key: site.get(key) for key in ("cell_id", "zone_id", "planned_trees", "expected_cooling_c", "priority_rank")}
+                      for site in plan.get("sites", [])[:20]],
+        "method": "Mixed-integer linear programme: maximise priority-weighted cooling for the given number of trees; space per cell, >=10 trees per site, <=40% of trees per zone.",
+        "assumptions": summary.get("planting", {}).get("assumptions"),
+        "capacity_rule": summary.get("planting", {}).get("capacity_rule"),
+        "caveat": summary.get("planting", {}).get("caveat"),
+        "available_tree_budgets": budgets,
+    }
+    facts = [
+        {"label": "Trees", "value": str(m.get("trees")), "unit": "", "detail": f"{m.get('sites')} sites", "source": "M8 optimiser"},
+        {"label": "Cooling in planted cells", "value": _fmt(m.get("mean_cooling_in_planted_cells_c"), 2, " °C"), "unit": "", "source": "M6 + M8"},
+    ]
+    evidence = [{"id": f"ml-plan-{plan['tree_budget']}", "label": f"Planting plan · {plan['tree_budget']} trees",
+                 "source": "backend/data/ml/planting_plans_by_budget.csv", "detail": "Precomputed by the offline optimiser", "as_of": None}]
+    return ToolResult(payload, evidence, facts)
+
+
 # ---------------------------------------------------------------- registry
 
 
@@ -761,6 +870,14 @@ TOOLS: dict[str, ToolSpec] = {
                  "Calculating the hypothetical scenario", ScenarioArgs, scenario_comparison,
                  lambda _: {"type": "object", "properties": {key: {"type": "number", "minimum": 0, "maximum": 100}
                                                              for key in ("low_green_cover", "ndvi_decline", "built_up_pressure", "tree_gap", "pm_stress")}}),
+        ToolSpec("get_ml_results", "EXPERIMENTAL offline ML/statistics layer (separate from the official score): headline findings and model cards for trend tests, clustering, anomaly detection, NDVI forecasting, the heat-island model and the AHP decision engine / planting optimiser, each with its validation and baseline.",
+                 "Reading the ML results", NoArgs, ml_overview, _no_params),
+        ToolSpec("get_cell_ml_profile", "EXPERIMENTAL ML profile of one 50 m cell: ML priority score and rank, robustness, statistical trend, cluster, anomaly flag, summer land surface temperature and its place in the default planting plan.",
+                 "Fetching the cell's ML profile", CellArgs, ml_cell_profile,
+                 lambda _: {"type": "object", "properties": {"cell_id": {"type": "string", "description": "Cell ID such as C_12612,67168."}}, "required": ["cell_id"]}),
+        ToolSpec("get_planting_plan", "EXPERIMENTAL optimised planting plan for a given number of trees (precomputed: see available_tree_budgets): sites, trees per zone and expected local cooling. Decision support for ground review only.",
+                 "Fetching the planting plan", PlanArgs, planting_plan,
+                 lambda _: {"type": "object", "properties": {"trees": {"type": "integer", "description": "Number of trees, e.g. 50, 100, 200, 500 or 1000."}}}),
         ToolSpec("get_project_methodology", "Search allowlisted GreenPulse documentation (overview, datasets, scoring notes, limitations, roadmap) and map layer definitions.",
                  "Searching project documentation", MethodologyArgs, project_methodology,
                  lambda _: {"type": "object", "properties": {"query": {"type": "string", "description": "Short topic, e.g. 'NDBI', 'Landsat', 'limitations'."}}, "required": ["query"]}),

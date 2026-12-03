@@ -22,6 +22,7 @@ const TrendsView = lazy(() => import("./components/trends/TrendsView"));
 const AirQualityView = lazy(() => import("./components/air-quality/AirQualityView"));
 const ComparisonView = lazy(() => import("./components/comparison/ComparisonView"));
 const ScenarioLab = lazy(() => import("./components/scenario/ScenarioLab"));
+const MLView = lazy(() => import("./components/ml/MLView"));
 const InsightsView = lazy(() => import("./components/insights/InsightsView"));
 const ReportView = lazy(() => import("./components/report/ReportView"));
 
@@ -261,6 +262,9 @@ export default function App() {
       break;
     case "scenario":
       content = <ScenarioLab priority={priority} scoring={dashboard.scoring} weights={weights} onWeightsChange={setScenarioWeights} />;
+      break;
+    case "ml":
+      content = <MLView zones={zones} cells={cells} selectedCellId={selectedCell?.cell_id} onSelectCell={selectCell} />;
       break;
     case "insights":
       content = (

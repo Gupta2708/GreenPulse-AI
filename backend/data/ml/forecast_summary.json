@@ -129,6 +129,31 @@
           "a_better_with_95pct_confidence": true,
           "b_better_with_95pct_confidence": false
         }
+      },
+      "xgboost": {
+        "chosen_config_index": 0,
+        "chosen_params": {
+          "learning_rate": 0.03,
+          "max_depth": 3,
+          "n_estimators": 300
+        },
+        "validation_2024_mae": 0.0880329,
+        "test_2025": {
+          "mae": 0.0490566,
+          "rmse": 0.0688076,
+          "r2": 0.788931,
+          "bias": -0.00750949,
+          "n": 403
+        },
+        "vs_persistence": {
+          "mae_difference": -0.00366877,
+          "ci95": [
+            -0.00609839,
+            -0.0011671
+          ],
+          "a_better_with_95pct_confidence": true,
+          "b_better_with_95pct_confidence": false
+        }
       }
     },
     "best_model_by_validation": "random_forest",
@@ -171,7 +196,18 @@
           "std": 3.28649e-05
         }
       },
-      "shap_mean_abs": null
+      "shap_mean_abs": {
+        "s2_lag1": 0.0866399,
+        "s2_hist_mean": 0.0289627,
+        "landsat_lag1": 0.00650405,
+        "s2_lag2": 0.00313002,
+        "s2_change_1y": 0.00067399,
+        "landsat_hist_slope": 0.000350945,
+        "landsat_hist_mean": 0.000219924,
+        "s2_hist_std": 0.000171818,
+        "s2_hist_slope": 0.000154876
+      },
+      "shap_figure": "13_forecast_shap_absolute.png"
     },
     "best_model_skill_vs_persistence": 0.0902113,
     "gate_passed": true,
@@ -293,6 +329,31 @@
           "a_better_with_95pct_confidence": false,
           "b_better_with_95pct_confidence": true
         }
+      },
+      "xgboost": {
+        "chosen_config_index": 0,
+        "chosen_params": {
+          "learning_rate": 0.03,
+          "max_depth": 3,
+          "n_estimators": 300
+        },
+        "validation_2024_mae": 0.0468511,
+        "test_2025": {
+          "mae": 0.0509579,
+          "rmse": 0.0705483,
+          "r2": 0.778116,
+          "bias": 0.00659964,
+          "n": 403
+        },
+        "vs_persistence": {
+          "mae_difference": 0.00602436,
+          "ci95": [
+            0.00352028,
+            0.0084159
+          ],
+          "a_better_with_95pct_confidence": false,
+          "b_better_with_95pct_confidence": true
+        }
       }
     },
     "best_model_by_validation": "ridge",
@@ -335,7 +396,18 @@
           "std": 0.000290781
         }
       },
-      "shap_mean_abs": null
+      "shap_mean_abs": {
+        "s2_hist_mean": 0.0735587,
+        "landsat_lag1": 0.0361954,
+        "landsat_hist_mean": 0.0274657,
+        "s2_lag2": 0.0138744,
+        "s2_lag1": 0.0110817,
+        "landsat_hist_slope": 0.00546931,
+        "s2_hist_slope": 0.00486674,
+        "s2_change_1y": 0.00372156,
+        "s2_hist_std": 0.00186106
+      },
+      "shap_figure": "13_forecast_shap_relative.png"
     },
     "best_model_skill_vs_persistence": -0.138159,
     "gate_passed": false,
