@@ -1,7 +1,8 @@
 # GreenPulse AI — rebuild plan: one decision engine + air-quality intelligence
 
-Status: Part A APPROVED (to run in Claude Code on the laptop; prompt in
-`docs/2026-12-03-claude-code-handoff-part-a.md`). Part B: data + models BUILT (4 Dec, see results doc M9); dashboard integration after Part A. Date: 3 Dec 2026.
+Status: **Part A DONE** (merged, PR #1). **Part B DONE** (4 Dec 2026): data and models B1–B4 (results doc M9),
+read-only `/api/air/*` endpoints, model cards B1–B4 and figures 20–24, the rebuilt Air Quality page (seven
+sections), four Copilot/MCP tools and docs; prompt in `docs/2026-12-04-claude-code-handoff-part-b.md`. Date: 3 Dec 2026.
 
 ## Goal
 1. Remove the old rule-based 5-zone score (weights 0.35/0.25/0.20/0.10/0.10, PM stress
@@ -43,11 +44,23 @@ rank campus cells. What PM data can show is what drives Patiala's air and when i
 Inputs needed from the user (about 30 min): a free OpenAQ API key (or CPCB portal download),
 and one Earth Engine run of a new script (FIRMS + ERA5 per station per day).
 
+### Part B as built (4 Dec 2026)
+
+- Data: CPCB CAAQMS (4 Punjab monitors, 2018–2026) + OpenAQ (other reference monitors), 17,666 station-days at
+  24 monitors; NASA FIRMS 2018–2026 (1,158,225 detections); ERA5 weather; CAMS from Aug 2022 as a baseline.
+- B1–B3 as planned, validated by leaving one whole year out plus the unseen Oct–Nov 2026 season; B2 became a
+  next-day unhealthy-air warning (PM2.5 > 60 µg/m³) tested with observed next-day weather, not a live forecast.
+- B4 added: "Fewer crop fires, cleaner air?" (Mann-Kendall on yearly Oct–Nov means). Finding: fewer crop fires
+  have not meant cleaner October–November air.
+- App: `backend/app/air.py` + `/api/air/*`; Air Quality page (Now, Why is the air bad?, Fewer fires cleaner
+  air?, this season, Tomorrow, Trees and air, How we tested it); Copilot/MCP tools `get_air_quality_drivers`,
+  `get_fire_trend`, `get_smoke_warning`, `get_tree_air_benefit` (17 tools). Air quality never changes the priority.
+
 ## Order of work
 1. Part A backend (engine, endpoints, Copilot) + tests.
 2. Part A frontend (Overview, Explorer, Comparison, Scenario Lab, Insights, Report) + tests.
 3. Screenshots (light/dark/mobile), docs.
-4. Part B: Earth Engine script + station download → B1 → B2 → B3 → dashboard "Air quality" page rebuilt.
+4. Part B: Earth Engine script + station download → B1 → B2 → B3 → B4 → dashboard "Air quality" page rebuilt. (Done.)
 
 ## Where to run it
 Either here (Cowork) or Claude Code on the laptop. Same plan, same repo.
