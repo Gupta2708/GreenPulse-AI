@@ -71,3 +71,8 @@ demo-output/
 greenpulse_ml_outputs*/
 greenpulse_ml_outputs*.zip
 *-colab-bundle*.zip
+
+# Part B air data: resume cache (duplicate of pm25_daily.csv) and the uncompressed fire export
+# (committed as gp_firms_fires_2018_2026.csv.gz; ml/air_data.py reads either)
+backend/data/raw/air/pm25_daily.partial.csv
+backend/data/raw/air/gp_firms_fires_*.csv

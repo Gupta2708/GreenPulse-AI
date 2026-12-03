@@ -270,6 +270,101 @@ NDVI, radar statistics, texture, ~30 m neighbourhood context). Test points =
 - Campus (447 cells): tree 34 %, built 35 %, grass 13 %, road 10 %, bare 7 %, water 1 %. Dynamic World called 278 cells exactly 100 % built-up; our classifier puts only 51 cells above 90 % built + road. 160 cells have more than 10 % open (grass + bare) space.
 - Limits: one person labelled from imagery; Google basemap dates differ from the 2025 Sentinel-2 data.
 
+## M9 — Air-quality intelligence (Part B, updated 4 Dec 2026 with 2018–2026 CPCB data)
+
+Data: 17,666 station-days of daily PM2.5 at 24 reference monitors in Punjab, Haryana,
+Chandigarh and Himachal, 2018 to Nov 2026.
+- **CPCB CAAQMS hourly files** (CPCB Data Repository) for Patiala, Ludhiana, Khanna and
+  Mandi Gobindgarh, 2018–2026: 12,045 station-days. Quality checks: values ≤ 0 or ≥ 999
+  removed, stuck-sensor runs (6+ identical hours) removed, a day kept only with ≥ 18 valid
+  hours. Every downloaded file was checked for duplicates (several portal downloads were
+  copies of another station or year and were dropped) and against OpenAQ (r 0.91–0.99)
+  or the CPCB AQI series (r 0.82–0.94).
+- OpenAQ v3 for the other 20 monitors (mostly 2022 and 2025): 5,621 station-days.
+- 1,158,225 NASA FIRMS fire detections 2018–2026 (`gee/04_firms_fires_punjab.js`) →
+  daily fire counts within 50/100/200 km and upwind of each monitor.
+- ERA5 weather incl. boundary-layer height (Open-Meteo archive); CAMS global-model
+  PM2.5 (archive starts Aug 2022) as the physics baseline; Diwali and COVID-lockdown
+  (25 Mar–31 May 2020) flags. Lahore (US post) excluded.
+
+Nine burning seasons (Oct–Nov 2018–2026, 3,294 station-days) instead of two.
+
+**B1 — What drives daily PM2.5** (gradient boosting on log PM2.5). Main test: **leave
+one whole year out** (each year predicted by a model trained on the other eight).
+
+| Model | MAE all days (µg/m³) | R² | MAE Oct–Nov | R² Oct–Nov |
+|---|---|---|---|---|
+| Station × month average | 19.6 | 0.26 | 26.6 | 0.07 |
+| CAMS global model (2022–26 only) | 28.3 | −0.39 | 27.2 | −0.02 |
+| Linear (ridge) | 19.2 | 0.22 | 24.1 | 0.14 |
+| Gradient boosting, no fire features | 16.8 | 0.37 | 21.7 | 0.29 |
+| **Gradient boosting, with fires** | **16.6** | **0.38** | **21.7** | **0.28** |
+
+- The model beats the station-month average in **8 of 9** burning seasons (not in 2024).
+- On the same Oct–Nov days where CAMS exists: model 21.6 vs CAMS 27.2 vs average 26.4.
+- **Strict forward test, Oct–Nov 2026** (trained only on 2018–2025, 234 days at the four
+  CPCB monitors): **model 18.8 (R² 0.48)** vs station-month average 22.9, ridge 22.0,
+  CAMS 29.6. The 2025 version of this test failed (MAE about 30) because only two
+  seasons were available for training; with eight seasons it now works.
+- Stations left out (5 folds): 18.6 vs 19.7 for the monthly average.
+- **Fire contribution** (same days predicted with and without fires, leave-one-year-out):
+  about **26 % of Oct–Nov PM2.5**, **17 µg/m³** on average (Patiala 21), **28 µg/m³** on
+  the smokiest quarter of days. 2026 holdout: 23 %, 15 µg/m³ (Patiala 17).
+  SHAP groups for Oct–Nov: weather 36 %, season/calendar 29 %, fires 21 %, location 14 %.
+- Honest limit: fire features do **not** improve day-to-day accuracy over weather +
+  season (21.7 vs 21.7), because the calendar already marks the burning weeks. The fire
+  share is the model's attribution, not a measured quantity; MODIS misses small fires.
+
+**B4 — Fewer crop fires, cleaner air? (Oct–Nov, four CPCB monitors, 2018–2026)**
+
+| | 2018–19 | 2025–26 | Change | Trend (Mann-Kendall) |
+|---|---|---|---|---|
+| Fire detections within 200 km / day | 1,207 | 505 | **−58 %** | falling, p = 0.048 |
+| Fire contribution to PM2.5 (model) | 21.1 | 15.6 | −26 % | falling about 1 µg/m³/yr, p = 0.048 |
+| Observed PM2.5 | 68.0 | 69.2 | +2 % | no trend, p = 0.92 |
+| PM2.5 from everything else | 46.9 | 53.6 | +14 % | no significant trend |
+
+- **Crop fires near the monitors fell by more than half, but measured October–November
+  PM2.5 did not fall.** Year-to-year fire counts are not correlated with the observed
+  seasonal mean (Spearman 0.28, p = 0.46).
+- The model's smoke share fell with the fires, while PM2.5 from other sources and
+  trapping weather rose, so the benefit of fewer fires was offset.
+- Limits: nine seasons only (low statistical power); the fire share is model-based.
+  The model-free part (fires −58 %, observed PM flat) is the main evidence.
+
+**B2 — Next-day unhealthy-air warning** (PM2.5 > 60 µg/m³, India's 24-hour standard;
+16,682 day pairs)
+
+| Method (leave one year out) | AUC | F1 | Hit rate | False-alarm ratio |
+|---|---|---|---|---|
+| **Gradient boosting** | **0.93** | **0.78** | 0.77 | 0.21 |
+| Logistic regression | 0.92 | 0.76 | 0.70 | 0.18 |
+| Same as today (persistence) | — | 0.77 | 0.77 | 0.23 |
+| Monthly average | 0.75 | 0.50 | 0.38 | 0.27 |
+| CAMS next-day value (2022–26) | — | 0.57 | 0.62 | 0.48 |
+
+- Oct–Nov 2026 forward test (228 pairs, 55 % unhealthy): gradient boosting F1 0.88,
+  AUC 0.93, hit rate 0.90; persistence F1 0.89; CAMS F1 0.73 with 36 % false alarms.
+- The model matches persistence on yes/no calls, adds a calibrated probability
+  (Brier 0.10) and clearly beats the global CAMS forecast.
+- Trained with observed next-day weather; live use relies on forecasts.
+
+**B3 — PM2.5 removed by trees** (dry deposition, low / central / high)
+
+- Campus tree canopy (land-cover classifier): 34 ha. Patiala annual mean PM2.5
+  (2018–2026): 44 µg/m³.
+- Campus trees remove about **0.9 t of PM2.5 a year** (range 0.2–5.9 t).
+- The 200-tree plan adds about **14 kg a year** (range 3–87 kg).
+- Real but small next to the regional load: greening is a cooling measure with an
+  air-quality co-benefit.
+
+Code: `backend/ml/air_data.py`, `backend/ml/air_models.py` (`python -m ml.air_models`);
+raw CPCB files combined in `backend/data/raw/air/cpcb/` (see the summary JSON there).
+Outputs `backend/data/ml/air_summary.json`, `air_pm25_holdout_2026.csv`,
+`air_warning_holdout_2026.csv`, `air_burn_season_by_year.csv`, figures 20–24.
+Tests: `tests/test_air_data.py`, `tests/test_air_models.py`. Dashboard integration
+follows Part A.
+
 ## What this changes in the project story
 
 1. The prototype's endpoint-based decline factor overstated loss (101 vs 30 cells) and was hit by the 2024 campus-wide drop. Done: the engine counts decline only where the monthly trend test is significant and the Sen slope is negative.
