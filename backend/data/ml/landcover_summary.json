@@ -310,6 +310,89 @@
       ],
       "spatial_block_cv_accuracy_mean": 0.802205,
       "spatial_block_cv_accuracy_std": 0.0442767
+    },
+    "xgboost": {
+      "test_overall_accuracy": 0.794239,
+      "test_overall_accuracy_merged6": 0.847737,
+      "test_kappa_merged6": 0.80906,
+      "test_kappa": 0.747925,
+      "test_macro_f1": 0.766922,
+      "test_f1_per_class": {
+        "tree": 0.941176,
+        "grass": 0.736842,
+        "crop": 0.816667,
+        "built": 0.64,
+        "road": 0.590909,
+        "bare": 0.642857,
+        "water": 1.0
+      },
+      "confusion_matrix": [
+        [
+          56,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          35,
+          12,
+          1,
+          2,
+          1,
+          0
+        ],
+        [
+          2,
+          5,
+          49,
+          0,
+          0,
+          3,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          16,
+          4,
+          3,
+          0
+        ],
+        [
+          2,
+          0,
+          0,
+          9,
+          13,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1,
+          0,
+          9,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          15
+        ]
+      ],
+      "spatial_block_cv_accuracy_mean": 0.800871,
+      "spatial_block_cv_accuracy_std": 0.0412115
     }
   },
   "best_model": "hist_gradient_boosting",

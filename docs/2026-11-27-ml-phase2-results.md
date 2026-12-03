@@ -253,6 +253,7 @@ NDVI, radar statistics, texture, ~30 m neighbourhood context). Test points =
 |---|---|---|---|
 | **Earth Engine gradient boosting** | **0.802** | **0.852** | **0.814** |
 | Earth Engine random forest | 0.774 | 0.831 | 0.787 |
+| Python XGBoost (Colab run) | 0.794 | 0.848 | — |
 | Python gradient boosting (retrained locally) | 0.786 | 0.835 | 0.794 |
 | Python logistic regression (baseline) | 0.819 | 0.860 | 0.824 |
 | ESA WorldCover | — | 0.704 | 0.622 |

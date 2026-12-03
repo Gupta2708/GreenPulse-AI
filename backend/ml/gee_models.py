@@ -132,6 +132,34 @@ def run_landcover(samples_path: Path, metrics_path: Path | None, cells_path: Pat
         f: float(v) for f, v in sorted(zip(features, perm.importances_mean), key=lambda t: -t[1])
     }
 
+    # SHAP for the best tree model (when shap is installed, e.g. on Colab): which features drive each class.
+    from .models import HAS_SHAP
+
+    fig_dir = getattr(config, "FIGURE_DIR", None)
+    if HAS_SHAP and fig_dir is not None:
+        try:
+            import shap
+            import matplotlib.pyplot as plt
+
+            sample = test[features]
+            values = shap.TreeExplainer(fitted[best]).shap_values(sample)
+            if isinstance(values, np.ndarray) and values.ndim == 3:  # (rows, features, classes)
+                values = [values[:, :, k] for k in range(values.shape[2])]
+            if isinstance(values, list):
+                summary["shap_mean_abs"] = {f: float(v) for f, v in sorted(
+                    zip(features, np.mean([np.abs(v).mean(axis=0) for v in values], axis=0)), key=lambda t: -t[1])}
+                Path(fig_dir).mkdir(parents=True, exist_ok=True)
+                shap.summary_plot(values, sample, plot_type="bar", class_names=[CLASS_NAMES[c] for c in present],
+                                  max_display=15, show=False)
+                fig = plt.gcf()
+                fig.suptitle(f"SHAP - land-cover classifier ({best.replace('_', ' ')})", fontsize=11)
+                fig.tight_layout()
+                fig.savefig(Path(fig_dir) / "19_landcover_shap.png", dpi=150, bbox_inches="tight")
+                plt.close(fig)
+                summary["shap_figure"] = "19_landcover_shap.png"
+        except Exception as exc:  # explanation must never break a run
+            summary["shap_error"] = str(exc)
+
     if metrics_path is not None:
         gee_metrics = pd.read_csv(metrics_path)
         summary["earth_engine_metrics"] = gee_metrics.drop(columns=[c for c in ("system:index", ".geo") if c in gee_metrics]).to_dict(orient="records")

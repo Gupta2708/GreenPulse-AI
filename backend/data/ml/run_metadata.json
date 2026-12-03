@@ -6,12 +6,12 @@
     "M2 clustering",
     "M3 anomalies",
     "M4 forecast",
-    "M5 land cover (waiting for export gp_landcover_samples_*.csv (gee/01))",
+    "M5 land cover (done)",
     "M6 heat island (done)",
     "M1b monthly trends (done)",
     "M8 decision + planting optimiser (done)"
   ],
-  "run_at_utc": "2026-12-03T07:31:30+00:00",
+  "run_at_utc": "2026-12-03T17:14:59+00:00",
   "seed": 42,
   "dataset_sha256": {
     "master": "3026b0763f71b80d7aa38047d817aa3759e43cd8743c081f5054b73a932dae68",

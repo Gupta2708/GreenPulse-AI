@@ -39,6 +39,7 @@ FIGURE_CAPTIONS = {
     "16": "Robustness: probability of being in the top 40",
     "17": "Optimised planting plan",
     "18": "Optimiser vs greedy and random plans by number of trees",
+    "19": "SHAP explanation of the land-cover classifier (features per class)",
 }
 MODEL_NAMES = {"ridge": "Ridge regression", "random_forest": "Random forest",
                "hist_gradient_boosting": "Gradient boosting", "xgboost": "XGBoost"}
