@@ -48,8 +48,11 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     const kpis = page.getByRole("region", { name: "Key indicators" });
     await expect(kpis.getByText("99.3")).toBeVisible();
     await expect(kpis.getByText("67.4%")).toBeVisible();
-    await expect(kpis.getByText("447")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Priority snapshot" })).toBeVisible();
+    await expect(kpis.getByText("403", { exact: true })).toBeVisible();
+    await expect(kpis.getByText(/of 447 mapped/)).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Highest-priority zone" })).toContainText("Central Zone");
+    await expect(page.getByRole("heading", { name: "Highest-priority 50 m cells" })).toBeVisible();
+    await expect(page.getByText(/PM stress|priority class/i)).toHaveCount(0);
 
     const toggle = page.getByRole("button", { name: "Dark mode" });
     await toggle.click();
@@ -61,16 +64,20 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     await page.getByRole("button", { name: "Dark mode" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
-    await openView(page, "Spatial Explorer", "Campus environmental map");
+    await openView(page, "Spatial Explorer", "Campus priority map");
     await openView(page, "Vegetation Trends", "Historical vegetation analysis");
     await openView(page, "Air Quality", "Modelled particulate context");
     await openView(page, "Zone Comparison", "Compare campus zones");
-    await openView(page, "Scenario Lab", "What-if priority analysis");
+    await openView(page, "Scenario Lab", "What-if weights and planting plans");
+    await openView(page, "Models & validation", "How the models were built and tested");
     await openView(page, "Insights & Methodology", "Evidence, explanations and limits");
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "What-if priority analysis" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "How the models were built and tested" })).toBeVisible();
     await page.goForward();
     await expect(page.getByRole("heading", { level: 1, name: "Evidence, explanations and limits" })).toBeVisible();
+    // The old ML page link still lands on the new page.
+    await page.goto("/#/ml");
+    await expect(page.getByRole("heading", { level: 1, name: "How the models were built and tested" })).toBeVisible();
 
     expect(problems).toEqual([]);
   });
@@ -79,24 +86,28 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     const problems = watchProblems(page);
     await freshStart(page);
     await page.goto("/#/map");
-    await expect(page.locator(".map-chip")).toContainText("Priority");
-    await expect(page.locator("path.leaflet-interactive")).toHaveCount(5);
+    // Default layer: the decision engine's 50 m cell priority.
+    await expect(page.locator(".map-chip")).toContainText("Cell priority");
+    await expect(page.locator(".map-chip")).toContainText("447 cells");
+    await expect(page.locator("path.leaflet-interactive")).toHaveCount(447);
 
     // Select a zone from the ranking table: details, map deep link and highlight update.
-    await page.getByRole("table", { name: /Official zone environmental priority ranking/ }).getByRole("button", { name: "Central Zone" }).click();
+    await page.getByRole("region", { name: "Zone ranking table" }).getByRole("button", { name: "Central Zone" }).click();
     await expect(page.locator(".selection__title")).toHaveText("Central Zone");
     await expect(page).toHaveURL(/zone=Z03/);
-    await expect(page.getByRole("table", { name: /Score components/ })).toContainText("Official priority score");
+    await expect(page.getByRole("table", { name: /Criterion scores, AHP weights/ })).toContainText("Zone priority");
+    await expect(page.locator(".selection__score strong").first()).toHaveText("50.44");
 
-    // Select a zone on the map itself.
+    // The zone layer shows the mean cell priority; select a zone on the map itself.
+    await page.getByRole("button", { name: "Zone priority", exact: true }).click();
+    await expect(page.locator("path.leaflet-interactive")).toHaveCount(5);
     await page.locator(".map-frame").scrollIntoViewIfNeeded();
     const zoneBox = await page.locator("path.leaflet-interactive").first().boundingBox();
     await page.mouse.click(zoneBox.x + zoneBox.width / 2, zoneBox.y + zoneBox.height / 2);
     await expect(page.locator(".selection__title")).not.toHaveText("Central Zone");
 
-    // Switch to a 50 m cell layer and select a cell.
-    await page.getByRole("button", { name: "NDVI", exact: true }).click();
-    await expect(page.locator(".map-chip")).toContainText("447 cells");
+    // Back to cells: select one and see its model profile.
+    await page.getByRole("button", { name: "Cell priority", exact: true }).click();
     await expect(page.locator("path.leaflet-interactive")).toHaveCount(447);
     // Tag the existing SVG paths: if a selection re-created the layer, the tags would disappear.
     await page.evaluate(() => document.querySelectorAll("path.leaflet-interactive").forEach((node) => node.setAttribute("data-e2e-original", "1")));
@@ -107,22 +118,30 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     await page.mouse.click(cellBox.x + cellBox.width / 2, cellBox.y + cellBox.height / 2);
     await expect(page.locator(".selection")).toContainText("50 m analysis cell");
     await expect(page.locator(".selection__title")).toHaveText(/^C_/);
-    await expect(page.locator(".selection")).toContainText("not per cell");
+    await expect(page.locator(".selection")).toContainText(/Cell priority|Not scored/);
+    await expect(page.locator(".selection")).toContainText("Indicators");
     await expect(page.locator("path.leaflet-interactive")).toHaveCount(447);
     await expect(page.locator('path.leaflet-interactive[data-e2e-original="1"]')).toHaveCount(447);
 
+    // The top cell of the engine opens with its full profile.
+    await page.evaluate(() => { window.location.hash = "#/map?layer=priority&zone=Z03"; });
+    await expect(page.locator(".selection__title")).toHaveText("Central Zone");
+
     // A link pasted into this tab, and back/forward, drive the selection (URL and panel agree).
-    await page.evaluate(() => { window.location.hash = "#/map?layer=priority&zone=Z05"; });
+    await page.evaluate(() => { window.location.hash = "#/map?layer=zone_priority&zone=Z05"; });
     await expect(page.locator(".selection__title")).toHaveText("South-West Zone");
-    await expect(page.locator(".map-chip")).toContainText("Priority");
-    await page.evaluate(() => { window.location.hash = "#/map?layer=priority&zone=Z02"; });
+    await expect(page.locator(".map-chip")).toContainText("Zone priority");
+    await page.evaluate(() => { window.location.hash = "#/map?layer=zone_priority&zone=Z02"; });
     await expect(page.locator(".selection__title")).toHaveText("North-East Zone");
     await page.goBack();
     await expect(page.locator(".selection__title")).toHaveText("South-West Zone");
     await expect(page).toHaveURL(/zone=Z05/);
     await page.goForward();
     await expect(page.locator(".selection__title")).toHaveText("North-East Zone");
+
+    // Indicator layers stay available.
     await page.getByRole("button", { name: "NDVI", exact: true }).click();
+    await expect(page.locator(".map-chip")).toContainText("NDVI");
     await page.locator(".map-frame").scrollIntoViewIfNeeded();
     const again = await page.locator("path.leaflet-interactive").nth(200).boundingBox();
     await page.mouse.click(again.x + again.width / 2, again.y + again.height / 2);
@@ -141,29 +160,45 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     expect(problems).toEqual([]);
   });
 
-  test("comparison, scenario lab, guided insights and exports", async ({ page }) => {
+  test("comparison, scenario lab, planting plan, guided insights and exports", async ({ page }) => {
     const problems = watchProblems(page);
     await freshStart(page);
     await page.goto("/#/compare");
-    await expect(page.getByText(/North-West Zone scores [\d.]+ points above South-West Zone/)).toBeVisible();
-    await page.getByRole("checkbox", { name: "Central Zone" }).check({ force: true });
-    await expect(page.getByRole("table", { name: /Indicators for the selected zones/ }).locator("thead th")).toHaveCount(5);
+    await expect(page.getByText(/^Central Zone is 5\.39 points above South-West Zone, mainly from /)).toBeVisible();
+    await page.getByRole("checkbox", { name: "North-East Zone" }).check({ force: true });
+    await expect(page.getByRole("table", { name: /Priority, criterion scores and indicators/ }).locator("thead th")).toHaveCount(5);
 
     const comparisonDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export CSV" }).click();
-    expect((await comparisonDownload).suggestedFilename()).toMatch(/^greenpulse-comparison-z01-z05-z03-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect((await comparisonDownload).suggestedFilename()).toMatch(/^greenpulse-comparison-z03-z05-z02-\d{4}-\d{2}-\d{2}\.csv$/);
 
-    await openView(page, "Scenario Lab", "What-if priority analysis");
-    await expect(page.getByText("Experimental scenario — not the official priority ranking", { exact: true })).toBeVisible();
-    const tree = page.getByRole("spinbutton", { name: "Tree gap raw weight" });
-    await tree.fill("100");
-    await tree.press("Enter");
-    await expect(page.getByText(/change rank under this scenario/)).toBeVisible();
-    await page.getByRole("button", { name: "Reset to official weights" }).click();
-    await expect(page.getByText("Zone order is unchanged under this scenario.")).toBeVisible();
+    await openView(page, "Scenario Lab", "What-if weights and planting plans");
+    await expect(page.getByText("Hypothetical scenario — not the official AHP ranking", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("These are the official AHP weights, so the scenario reproduces the official ranking.")).toBeVisible();
+    const builtUp = page.getByRole("spinbutton", { name: "Built-up raw weight" });
+    await builtUp.fill("100");
+    await builtUp.press("Enter");
+    await expect(page.getByText(/of the official top 40 cells stay in the top 40/)).toBeVisible();
+    await page.getByRole("button", { name: "Reset to official AHP weights" }).click();
+    await expect(page.getByText("These are the official AHP weights, so the scenario reproduces the official ranking.")).toBeVisible();
+
+    // Planting plan: switch budgets (precomputed by the optimiser) and export.
+    const budgets = page.getByRole("group", { name: "Number of trees" });
+    await expect(budgets.getByRole("button", { name: "200 trees" })).toHaveAttribute("aria-pressed", "true");
+    await budgets.getByRole("button", { name: "500 trees" }).click();
+    await expect(budgets.getByRole("button", { name: "500 trees" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".planting .stat-tile").first()).toContainText("500 /");
+    const planDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Plan CSV" }).click();
+    const plan = await planDownload;
+    expect(plan.suggestedFilename()).toMatch(/^greenpulse-planting-plan-500-trees-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(await readFile(await plan.path(), "utf8")).toContain("not verified planting sites");
+    await page.getByRole("button", { name: "Show on map" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Campus priority map" })).toBeVisible();
+    await expect(page.locator(".map-chip")).toContainText("Planting plan");
 
     await openView(page, "Insights & Methodology", "Evidence, explanations and limits");
-    await expect(page.getByRole("heading", { name: "Official scoring method" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "How the priority is calculated" })).toBeVisible();
     await page.getByRole("button", { name: "Are the air-quality readings from campus sensors?" }).click();
     await expect(page.locator(".assistant__summary")).toContainText("No. The values are modelled");
     // An out-of-scope question gets an explicit refusal, never invented numbers or a zone link.
@@ -173,14 +208,16 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
 
     const rankingDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export analysis" }).click();
-    await page.getByRole("menuitem", { name: /Priority ranking/ }).click();
+    await page.getByRole("menuitem", { name: /Zone ranking/ }).click();
     const download = await rankingDownload;
-    expect(download.suggestedFilename()).toMatch(/^greenpulse-priority-ranking-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(download.suggestedFilename()).toMatch(/^greenpulse-zone-priority-\d{4}-\d{2}-\d{2}\.csv$/);
     const csv = await readFile(await download.path(), "utf8");
-    expect(csv).toContain("# GreenPulse AI: Official zone environmental priority ranking");
-    expect(csv).toMatch(/\r\n1,Z01,North-West Zone,/);
+    expect(csv).toContain("# GreenPulse AI: Zone priority ranking (decision engine)");
+    expect(csv).toMatch(/\r\n1,Z03,Central Zone,50\.44,/);
+    expect(csv).not.toMatch(/pm_stress|priority_class/);
 
-    await page.getByRole("button", { name: /Printable report/ }).click();
+    await page.getByRole("button", { name: "Export analysis" }).click();
+    await page.getByRole("menuitem", { name: /Printable report/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: /Thapar Institute of Engineering and Technology campus/ })).toBeVisible();
 
     expect(problems).toEqual([]);
@@ -191,95 +228,81 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     await freshStart(page);
     await page.goto("/#/air-quality");
     await expect(page.getByText("Modelled air-quality estimates near TIET campus, not readings from campus sensors.")).toBeVisible();
+    await expect(page.getByText(/None — regional context only/)).toBeVisible();
     await expect(page.getByRole("group", { name: "Chart range" })).toBeVisible();
     await page.getByRole("button", { name: "7D" }).click();
 
-    const refreshed = page.waitForResponse((response) => response.url().includes("/api/analysis/current?refresh=true"));
+    const refreshed = page.waitForResponse((response) => response.url().includes("/api/environment/current?refresh=true"));
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     const response = await refreshed;
     expect(response.status()).toBe(200);
     const body = await response.json();
-    const expectedLabel = { live: "Fresh fetch", cached: "Cached", stale: "Stale (last good)", unavailable: "Unavailable" }[body.environment.freshness];
+    const expectedLabel = { live: "Fresh fetch", cached: "Cached", stale: "Stale (last good)", unavailable: "Unavailable" }[body.freshness];
     await expect(page.locator(".freshness-badge strong")).toHaveText(expectedLabel);
-    // The ranking applied with this response uses the PM stress it reports.
-    expect(new Set(body.priority.filter((zone) => zone.priority_score !== null).map((zone) => zone.pm_stress_score))).toEqual(new Set([body.environment.stress_score]));
+    expect(body).not.toHaveProperty("stress_score");
     const summary = page.getByRole("region", { name: "Particulate summary" });
-    const shownStress = await summary.locator(".stat-tile").filter({ hasText: "Regional PM stress" }).locator(".stat-tile__value").textContent();
-    expect(shownStress).toContain(body.environment.stress_score.toFixed(1));
+    const meanTile = summary.locator(".stat-tile").filter({ hasText: "24-h mean PM2.5" }).locator(".stat-tile__value");
+    const shown = await meanTile.textContent();
     expect(problems).toEqual([]);
 
     // Simulated network failure: previous values stay visible and the error is explained.
-    await page.route("**/api/analysis/current**", (route) => route.abort("internetdisconnected"));
+    await page.route("**/api/environment/current**", (route) => route.abort("internetdisconnected"));
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByText("Refresh failed", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: /PM refresh failed/ })).toBeVisible();
     // The exact previously loaded value is still shown, not blanked or replaced.
-    await expect(summary.locator(".stat-tile").filter({ hasText: "Regional PM stress" }).locator(".stat-tile__value")).toHaveText(shownStress);
-    await page.unroute("**/api/analysis/current**");
+    await expect(meanTile).toHaveText(shown);
+    await page.unroute("**/api/environment/current**");
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByText("Refresh failed", { exact: true })).toBeHidden();
     await expect(page.getByRole("link", { name: /PM refresh failed/ })).toHaveCount(0);
   });
 
-  test("navigating during a slow refresh keeps one consistent snapshot everywhere", async ({ page }) => {
+  test("a slow air-quality refresh never changes the priority and keeps the selection", async ({ page }) => {
     const problems = watchProblems(page);
     await freshStart(page);
     await page.goto("/#/overview");
     await expect(page.getByRole("region", { name: "Key indicators" }).getByText("99.3")).toBeVisible();
 
-    // MOCK (clearly identified): the real response re-scored with a regional PM stress of 60, delayed 2.5 s.
+    // MOCK (clearly identified): the real refresh response with a very high PM2.5, delayed until released.
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
-    await page.route("**/api/analysis/current?refresh=true", async (route) => {
+    await page.route("**/api/environment/current?refresh=true", async (route) => {
       const real = await (await route.fetch()).json();
-      const original = real.environment.pm_stress_source === "modelled" ? real.environment.stress_score : 60;
-      const shift = (60 - original) * 0.1;
-      real.environment = { ...real.environment, stress_score: 60, pm_stress_source: "modelled", freshness: "live" };
-      real.priority = real.priority.map((zone) => zone.priority_score === null ? zone : {
-        ...zone,
-        pm_stress_score: 60,
-        contribution_pm_stress: 6,
-        priority_score: Math.round((zone.priority_score + shift) * 100) / 100,
-      });
+      real.freshness = "live";
+      real.averages_24h = { ...(real.averages_24h || {}), pm2_5: 250.0 };
       await gate;
       await route.fulfill({ json: real });
     });
-    const expected = await page.evaluate(async () => {
-      const response = await fetch("http://127.0.0.1:8000/api/analysis/current");
-      const body = await response.json();
-      const original = body.environment.pm_stress_source === "modelled" ? body.environment.stress_score : 60;
-      return Object.fromEntries(body.priority.map((zone) => [zone.zone_id, (Math.round((zone.priority_score + (60 - original) * 0.1) * 100) / 100).toFixed(2)]));
-    });
 
-    await page.getByRole("button", { name: "Refresh modelled air quality and ranking" }).click();
+    await page.getByRole("button", { name: "Refresh modelled air quality" }).click();
     await expect(page.getByRole("link", { name: /Updating PM data/ })).toBeVisible();
     // While the request is pending: change route, zone and layer.
-    await openView(page, "Spatial Explorer", "Campus environmental map");
-    await page.getByRole("table", { name: /Official zone environmental priority ranking/ }).getByRole("button", { name: "Central Zone" }).click();
+    await openView(page, "Spatial Explorer", "Campus priority map");
+    await page.getByRole("region", { name: "Zone ranking table" }).getByRole("button", { name: "Central Zone" }).click();
     await page.getByRole("button", { name: "Tree cover", exact: true }).click();
-    await page.getByRole("button", { name: "Priority", exact: true }).click();
-    await openView(page, "Scenario Lab", "What-if priority analysis");
-    await openView(page, "Spatial Explorer", "Campus environmental map");
+    await page.getByRole("button", { name: "Zone priority", exact: true }).click();
+    await openView(page, "Scenario Lab", "What-if weights and planting plans");
+    await openView(page, "Spatial Explorer", "Campus priority map");
     release();
 
     await expect(page.getByRole("link", { name: /Updating PM data/ })).toHaveCount(0);
     await expect(page.locator(".selection__title")).toHaveText("Central Zone"); // selection survived the refresh
     await expect(page).toHaveURL(/zone=Z03/);
-    await expect(page.locator(".selection__score strong")).toHaveText(expected.Z03);
-    await expect(page.getByRole("table", { name: /Score components/ }).locator("tfoot")).toContainText(expected.Z03);
+    // Air quality is context only: the zone priority is exactly the engine's value.
+    await expect(page.locator(".selection__score strong").first()).toHaveText("50.44");
+    await openView(page, "Overview", "Where greening helps the campus most");
+    await expect(page.getByRole("region", { name: "Key indicators" }).getByText("250.0")).toBeVisible();
 
-    // Report and export use the same refreshed snapshot as the screen.
-    await page.getByRole("button", { name: "Export analysis" }).click();
+    // The export carries the refreshed air quality but the unchanged ranking.
     const download = page.waitForEvent("download");
-    await page.getByRole("menuitem", { name: /Priority ranking/ }).click();
-    const csv = await readFile(await (await download).path(), "utf8");
-    expect(csv).toContain(`Z03,Central Zone,${Number(expected.Z03)},`);
-    expect(csv).toContain("Modelled Open-Meteo/CAMS; freshness=live");
     await page.getByRole("button", { name: "Export analysis" }).click();
-    await page.getByRole("menuitem", { name: /Printable report/ }).click();
-    await expect(page.getByRole("region", { name: "Zone ranking table" })).toContainText(expected.Z01);
-    await expect(page.locator(".report__kpis")).toContainText("60.0 / 100");
-    await page.unroute("**/api/analysis/current?refresh=true");
+    await page.getByRole("menuitem", { name: /Analysis snapshot/ }).click();
+    const snapshot = JSON.parse(await readFile(await (await download).path(), "utf8"));
+    expect(snapshot.zone_ranking[0]).toMatchObject({ zone_id: "Z03" });
+    expect(JSON.stringify(snapshot)).toContain("50.44");
+    expect(snapshot.modelled_air_quality.averages_24h.pm2_5).toBe(250);
+    await page.unroute("**/api/environment/current?refresh=true");
     expect(problems).toEqual([]);
   });
 
@@ -287,25 +310,25 @@ test.describe("GreenPulse AI end-to-end workflow", () => {
     await freshStart(page);
     await page.route("**/tile.openstreetmap.org/**", (route) => route.abort("internetdisconnected"));
     await page.goto("/#/map");
-    await expect(page.locator("path.leaflet-interactive")).toHaveCount(5); // polygons render without tiles
-    await page.getByRole("button", { name: "NDVI", exact: true }).click();
-    await expect(page.locator("path.leaflet-interactive")).toHaveCount(447);
+    await expect(page.locator("path.leaflet-interactive")).toHaveCount(447); // cell polygons render without tiles
+    await page.getByRole("button", { name: "Zone priority", exact: true }).click();
+    await expect(page.locator("path.leaflet-interactive")).toHaveCount(5);
 
     await page.route("**/thapar_zones.geojson", (route) => route.fulfill({ status: 404, body: "missing" }));
-    await page.goto("/#/map?layer=priority");
+    await page.goto("/#/map?layer=zone_priority");
     await page.reload();
     await expect(page.locator(".map-message")).toContainText("Zone map file not found");
     // The table remains a working alternative for choosing a zone.
-    await page.getByRole("table", { name: /Official zone environmental priority ranking/ }).getByRole("button", { name: "Central Zone" }).click();
+    await page.getByRole("region", { name: "Zone ranking table" }).getByRole("button", { name: "Central Zone" }).click();
     await expect(page.locator(".selection__title")).toHaveText("Central Zone");
-    await page.getByRole("button", { name: "NDVI", exact: true }).click();
+    await page.getByRole("button", { name: "Cell priority", exact: true }).click();
     await expect(page.locator("path.leaflet-interactive")).toHaveCount(447); // cell layers still work
   });
 
   test("legacy ?layer= deep link opens the map on that layer", async ({ page }) => {
     await freshStart(page);
     await page.goto("/?layer=ndvi");
-    await expect(page.getByRole("heading", { level: 1, name: "Campus environmental map" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Campus priority map" })).toBeVisible();
     await expect(page.locator(".map-chip")).toContainText("NDVI");
     await expect(page).toHaveURL(/#\/map\?layer=ndvi/);
   });

@@ -1,79 +1,52 @@
-/** Score factors in the order of the official formula (also the stacking/colour order). */
-export const FACTORS = [
+/**
+ * The four decision criteria of the AHP-weighted decision engine, in the backend's order
+ * (also the stacking and colour order). Weights always come from the API (`engine.method.ahp`).
+ */
+export const CRITERIA = [
   {
-    key: "low_green_cover",
-    label: "Low green cover",
-    short: "Green gap",
-    scoreField: "low_green_cover_score",
-    contributionField: "contribution_low_green_cover",
-    inputField: "green_cover_percent",
-    inputLabel: "Green cover",
-    inputUnit: "%",
-    formula: "100 − green cover %",
-    source: "Sentinel-2 current composite",
+    key: "heat",
+    label: "Summer heat",
+    short: "Heat",
+    scoreField: "heat_score",
+    rawField: "heat_raw",
+    rawUnit: " °C",
+    rawDecimals: 1,
+    description: "Mean April–June land surface temperature 2014–2025 (Landsat). Higher = hotter.",
   },
   {
-    key: "ndvi_decline",
-    label: "NDVI decline",
-    short: "NDVI decline",
-    scoreField: "ndvi_decline_score",
-    contributionField: "contribution_ndvi_decline",
-    inputField: "ndvi_change",
-    inputLabel: "NDVI change",
-    inputUnit: "",
-    inputDecimals: 3,
-    signed: true,
-    formula: "0 if NDVI did not fall, else min(|ΔNDVI| ÷ 0.10 × 100, 100)",
-    source: "Sentinel-2 seasonal composites",
+    key: "vegetation_deficit",
+    label: "Vegetation deficit",
+    short: "Low vegetation",
+    scoreField: "vegetation_deficit_score",
+    rawField: "vegetation_deficit_raw",
+    rawUnit: "",
+    rawDecimals: 3,
+    description: "1 − mean Sentinel-2 NDVI 2018–2025. Higher = less green.",
   },
   {
-    key: "built_up_pressure",
-    label: "Built-up pressure",
+    key: "confirmed_decline",
+    label: "Confirmed decline",
+    short: "Decline",
+    scoreField: "confirmed_decline_score",
+    rawField: "confirmed_decline_raw",
+    rawUnit: " NDVI/yr",
+    rawDecimals: 4,
+    description: "NDVI loss rate, counted only where the monthly seasonal-Kendall test is significant and the annual Sen slope is also negative.",
+  },
+  {
+    key: "built_up",
+    label: "Built-up",
     short: "Built-up",
-    scoreField: "built_up_pressure_score",
-    contributionField: "contribution_built_up_pressure",
-    inputField: "built_up_percent",
-    inputLabel: "Built-up",
-    inputUnit: "%",
-    formula: "built-up %",
-    source: "Dynamic World land cover",
-  },
-  {
-    key: "tree_gap",
-    label: "Tree gap",
-    short: "Tree gap",
-    scoreField: "tree_gap_score",
-    contributionField: "contribution_tree_gap",
-    inputField: "tree_percent",
-    inputLabel: "Tree cover",
-    inputUnit: "%",
-    formula: "100 − tree cover %",
-    source: "Dynamic World land cover",
-  },
-  {
-    key: "pm_stress",
-    label: "Regional PM stress",
-    short: "PM stress",
-    scoreField: "pm_stress_score",
-    contributionField: "contribution_pm_stress",
-    inputField: "pm_stress_score",
-    inputLabel: "PM stress",
-    inputUnit: "",
-    formula: "0.6 × PM2.5 score + 0.4 × PM10 score",
-    source: "Open-Meteo / CAMS modelled, regional",
+    scoreField: "built_up_score",
+    rawField: "built_up_raw",
+    rawUnit: " NDBI",
+    rawDecimals: 3,
+    description: "Normalised Difference Built-up Index 2025. Higher = more paved or roofed.",
   },
 ];
 
-/** Used only if the API omits scoring metadata; the backend is the source of truth. */
-export const FALLBACK_WEIGHTS = {
-  low_green_cover: 0.35,
-  ndvi_decline: 0.25,
-  built_up_pressure: 0.2,
-  tree_gap: 0.1,
-  pm_stress: 0.1,
-};
-
-export const PRIORITY_CLASSES = ["Low", "Moderate", "High", "Urgent"];
+export const CRITERION_KEYS = CRITERIA.map((criterion) => criterion.key);
+export const DEFAULT_TOP_K = 40;
 
 export const AIR_QUALITY_LABEL = "Modelled air-quality estimates near TIET campus, not readings from campus sensors.";
 
@@ -85,13 +58,15 @@ export const CAMPUS = {
   longitude: 76.367,
 };
 
-export function officialWeights(scoring) {
-  const weights = scoring?.weights;
-  if (!weights || FACTORS.some((factor) => typeof weights[factor.key] !== "number")) return FALLBACK_WEIGHTS;
+/** Official AHP weights (fractions summing to 1) from the engine block, or null when unavailable. */
+export function engineWeights(engine) {
+  const weights = engine?.method?.ahp?.weights;
+  if (!weights || CRITERIA.some((criterion) => typeof weights[criterion.key] !== "number")) return null;
   return weights;
 }
 
-export function priorityTone(priorityClass) {
-  const normalized = String(priorityClass || "").toLowerCase();
-  return ["low", "moderate", "high", "urgent"].includes(normalized) ? normalized : "neutral";
+/** Criterion metadata plus the API's weight and data-source note for each criterion. */
+export function criteriaWithMethod(engine) {
+  const byKey = new Map((engine?.method?.criteria || []).map((item) => [item.key, item]));
+  return CRITERIA.map((criterion) => ({ ...criterion, weight: byKey.get(criterion.key)?.weight ?? null, data: byKey.get(criterion.key)?.data ?? null }));
 }

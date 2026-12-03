@@ -1,39 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { buildMlLayerConfigs, formatLayerValue, layerColor } from "../components/map/layerConfig";
-import { formatMetric, gainPercent, mergeMlCells, verdictTone, zoneShares } from "./ml";
+import { buildLayerConfigs, formatLayerValue, LAYER_CONFIGS, layerColor } from "../components/map/layerConfig";
+import { applyPlan, formatMetric, gainPercent, verdictTone, zoneShares } from "./ml";
 
 const geojson = {
   type: "FeatureCollection",
   features: [
-    { type: "Feature", id: "C_1,1", properties: { cell_id: "C_1,1", zone_id: "Z01", mean_ndvi: 0.3 }, geometry: null },
-    { type: "Feature", id: "C_2,1", properties: { cell_id: "C_2,1", zone_id: "Z02", mean_ndvi: 0.5 }, geometry: null },
-    { type: "Feature", id: "C_3,1", properties: { cell_id: "C_3,1", zone_id: "Z02", mean_ndvi: 0.6 }, geometry: null },
+    { type: "Feature", id: "C_1,1", properties: { cell_id: "C_1,1", zone_id: "Z01", scored: true, planned_trees: 10, expected_cooling_c: -0.2 }, geometry: null },
+    { type: "Feature", id: "C_2,1", properties: { cell_id: "C_2,1", zone_id: "Z02", scored: true, planned_trees: 0, expected_cooling_c: 0 }, geometry: null },
+    { type: "Feature", id: "C_3,1", properties: { cell_id: "C_3,1", zone_id: "Z02", scored: false, planned_trees: null }, geometry: null },
   ],
 };
-const mlCells = [
-  { cell_id: "C_1,1", zone_id: "Z01", ml_priority_score: 80, ml_planned_trees: 10, ml_expected_cooling_c: -0.2, other: "x" },
-  { cell_id: "C_2,1", zone_id: "Z02", ml_priority_score: 20, ml_planned_trees: 0, ml_expected_cooling_c: 0 },
-];
 
-describe("mergeMlCells", () => {
-  it("adds ml_* fields without touching the original features", () => {
-    const merged = mergeMlCells(geojson, mlCells);
-    expect(merged.features[0].properties).toMatchObject({ mean_ndvi: 0.3, ml_priority_score: 80, ml_planned_trees: 10 });
-    expect(merged.features[0].properties.other).toBeUndefined();
-    expect(merged.features[2].properties.ml_priority_score).toBeUndefined(); // excluded fragment: no ML data
-    expect(geojson.features[0].properties.ml_priority_score).toBeUndefined();
+describe("applyPlan", () => {
+  it("shows the selected plan on the cells without touching the original features", () => {
+    const merged = applyPlan(geojson, [{ cell_id: "C_2,1", planned_trees: 20, expected_cooling_c: -0.3 }]);
+    expect(merged.features[0].properties).toMatchObject({ planned_trees: 0, expected_cooling_c: 0 });
+    expect(merged.features[1].properties).toMatchObject({ planned_trees: 20, expected_cooling_c: -0.3 });
+    expect(merged.features[2].properties.planned_trees).toBeNull(); // unscored fragment: no plan
+    expect(geojson.features[0].properties.planned_trees).toBe(10);
   });
 
-  it("replaces the default plan with the selected plan", () => {
-    const merged = mergeMlCells(geojson, mlCells, [{ cell_id: "C_2,1", planned_trees: 20, expected_cooling_c: -0.3 }]);
-    expect(merged.features[0].properties.ml_planned_trees).toBe(0);
-    expect(merged.features[1].properties).toMatchObject({ ml_planned_trees: 20, ml_expected_cooling_c: -0.3 });
-    expect(merged.features[2].properties.ml_planned_trees).toBeNull();
-  });
-
-  it("returns null without cell geometry", () => {
-    expect(mergeMlCells(null, mlCells)).toBeNull();
-    expect(mergeMlCells({ features: [] }, mlCells)).toBeNull();
+  it("returns the input when there is no plan or no geometry", () => {
+    expect(applyPlan(geojson, null)).toBe(geojson);
+    expect(applyPlan(null, [])).toBeNull();
   });
 });
 
@@ -69,20 +58,31 @@ describe("model card formatting", () => {
   });
 });
 
-describe("ML map layers", () => {
-  const configs = buildMlLayerConfigs({ 0: "Stable", 1: "Declining" });
+describe("map layers", () => {
+  const configs = buildLayerConfigs({ 0: "Moderate vegetation, stable", 1: "Moderate vegetation, declining" });
 
-  it("colours and labels categorical layers", () => {
-    expect(layerColor(configs.ml_trend, -1)).toBe("#a6611a");
-    expect(layerColor(configs.ml_trend, 1)).toBe("#018571");
-    expect(formatLayerValue(configs.ml_trend, -1)).toBe("Significant decline");
-    expect(formatLayerValue(configs.ml_cluster, 1)).toBe("Declining");
-    expect(formatLayerValue(configs.ml_cluster, null)).toBe("No data");
+  it("defaults to the cell priority and keeps one zone layer", () => {
+    expect(LAYER_CONFIGS.priority).toMatchObject({ source: "cell", field: "priority_score", group: "engine" });
+    expect(Object.values(LAYER_CONFIGS).filter((layer) => layer.source === "zone").map((layer) => layer.id)).toEqual(["zone_priority"]);
   });
 
-  it("bins continuous layers", () => {
-    expect(layerColor(configs.ml_priority, 85)).toBe(configs.ml_priority.legend[4].color);
-    expect(layerColor(configs.ml_plan, 0)).toBe(configs.ml_plan.legend[0].color);
-    expect(formatLayerValue(configs.ml_heat, 42.345)).toBe("42.3 °C");
+  it("colours and labels categorical layers", () => {
+    expect(layerColor(configs.trend, -1)).toBe("#a6611a");
+    expect(layerColor(configs.trend, 1)).toBe("#018571");
+    expect(formatLayerValue(configs.trend, -1)).toBe("Significant decline");
+    expect(formatLayerValue(configs.cluster, 1)).toBe("Moderate vegetation, declining");
+    expect(formatLayerValue(configs.cluster, null)).toBe("No data");
+    expect(configs.cluster.legend.map((item) => item.label)).toEqual(["0: Moderate vegetation, stable", "1: Moderate vegetation, declining"]);
+    expect(buildLayerConfigs({})).toBe(LAYER_CONFIGS);
+  });
+
+  it("bins continuous layers and marks unscored cells", () => {
+    expect(layerColor(configs.priority, 85)).toBe(configs.priority.legend[4].color);
+    expect(layerColor(configs.zone_priority, 50.44)).toBe(configs.zone_priority.legend[4].color);
+    expect(layerColor(configs.zone_priority, 39.43)).toBe(configs.zone_priority.legend[0].color);
+    expect(layerColor(configs.plan, 0)).toBe(configs.plan.legend[0].color);
+    expect(formatLayerValue(configs.heat, 42.345)).toBe("42.3 °C");
+    expect(formatLayerValue(configs.priority, null)).toBe("Not scored");
+    expect(formatLayerValue(configs.ndvi, null)).toBe("N/A");
   });
 });

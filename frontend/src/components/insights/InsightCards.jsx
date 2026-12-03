@@ -1,14 +1,14 @@
-import { ArrowDownRight, Building2, Leaf, MapPin, ShieldCheck, Sprout, TreePine } from "lucide-react";
+import { ArrowDownRight, Grid3X3, Leaf, MapPin, ShieldCheck, Sprout, Thermometer } from "lucide-react";
 import { Skeleton } from "../common/Primitives";
 
 const ICONS = {
   "highest-priority": MapPin,
-  "largest-decline": ArrowDownRight,
+  "top-cell": Grid3X3,
+  "robust-cells": ShieldCheck,
+  "confirmed-decline": ArrowDownRight,
+  "hottest-cell": Thermometer,
   "lowest-green": Leaf,
-  "highest-built": Building2,
-  "most-stable": ShieldCheck,
   "plantable-potential": Sprout,
-  "lowest-tree": TreePine,
 };
 
 export default function InsightCards({ insights, loading, onOpenZone, showEvidence = false }) {
@@ -19,7 +19,7 @@ export default function InsightCards({ insights, loading, onOpenZone, showEviden
       </div>
     );
   }
-  if (!insights.length) return <p className="muted">Insights appear when the zone ranking loads.</p>;
+  if (!insights.length) return <p className="muted">Insights appear when the decision-engine results load.</p>;
   return (
     <div className="insight-grid">
       {insights.map((insight) => {

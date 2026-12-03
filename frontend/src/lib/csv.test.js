@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dateStamp, escapeCell, safeFilename, toCsv } from "./csv";
-import { analysisSnapshot, priorityCsv } from "./exports";
+import { analysisSnapshot, cellPriorityCsv, planCsv, zoneRankingCsv } from "./exports";
+import { flattenZone } from "./priority";
 import fixture from "../test/fixtures/analysis.json";
 
 /** Minimal RFC 4180 parser used to read exports back. */
@@ -53,44 +54,59 @@ describe("CSV export", () => {
     expect(csv.slice(1).split("\r\n")).toEqual(["# Source: Sentinel-2", "a", "1", "", ""]);
   });
 
-  it("builds a priority ranking export with sources and units", () => {
-    const csv = priorityCsv({ priority: fixture.priority, environment: { pm_stress_source: "fallback", freshness: "unavailable" }, datasets: { sentinel2_zone_history: { baseline_year: 2018, latest_year: 2025, season: "Jan-Mar" } } });
-    expect(csv).toContain("# Vegetation data: Sentinel-2 Jan-Mar composites 2018-2025");
-    expect(csv).toContain("Documented fallback 60");
-    const header = csv.split("\r\n").find((line) => line.startsWith("rank,"));
-    expect(header).toContain("contribution_ndvi_decline");
-    expect(csv).toContain("1,Z01,North-West Zone,63.43,High");
-  });
-
-  it("round-trips the ranking CSV back to the official values", () => {
-    const unavailable = { zone_id: "Z06", zone_name: '=Annex, "B"', rank: null, priority_score: null, priority_class: "Unavailable", score_status: "insufficient_data", ndvi_change: -0.0412 };
-    const csv = priorityCsv({ priority: [...fixture.priority, unavailable], environment: { pm_stress_source: "modelled", freshness: "live" }, datasets: {} });
-    expect(csv.charCodeAt(0)).toBe(0xfeff);
+  const ranking = fixture.engine.zones.map(flattenZone);
+  const records = (csv) => {
     const lines = parseCsv(csv.slice(1)).filter((row) => !row[0].startsWith("# "));
     const [header, ...rows] = lines.filter((row) => row.length > 1);
-    const records = rows.map((row) => Object.fromEntries(header.map((key, index) => [key, row[index]])));
-    expect(records).toHaveLength(fixture.priority.length + 1);
-    fixture.priority.forEach((zone, index) => {
-      expect(records[index].zone_id).toBe(zone.zone_id);
-      expect(Number(records[index].priority_score)).toBe(zone.priority_score);
-      expect(Number(records[index].ndvi_change)).toBe(zone.ndvi_change);
-      expect(Number(records[index].contribution_pm_stress)).toBe(zone.contribution_pm_stress);
+    return rows.map((row) => Object.fromEntries(header.map((key, index) => [key, row[index]])));
+  };
+
+  it("builds a zone ranking export with the method and weights", () => {
+    const csv = zoneRankingCsv({ ranking, engine: fixture.engine });
+    expect(csv).toContain("# AHP weights: heat=0.3509; vegetation_deficit=0.3509; confirmed_decline=0.1891; built_up=0.1091");
+    expect(csv).toContain("# Consistency ratio: 0.0038");
+    const header = csv.split("\r\n").find((line) => line.startsWith("rank,"));
+    expect(header).toContain("heat_points");
+    expect(header).toContain("cells_in_top_40");
+    expect(csv).not.toMatch(/pm_stress|priority_class/);
+  });
+
+  it("round-trips the zone ranking CSV back to the engine values", () => {
+    const rows = records(zoneRankingCsv({ ranking: [...ranking, { zone_id: "Z06", zone_name: '=Annex, "B"', rank: null, mean_priority: null }], engine: fixture.engine }));
+    expect(rows).toHaveLength(6);
+    ranking.forEach((zone, index) => {
+      expect(rows[index].zone_id).toBe(zone.zone_id);
+      expect(Number(rows[index].zone_priority)).toBe(zone.mean_priority);
+      expect(Number(rows[index].heat_score)).toBe(zone.criteria.heat);
+      expect(Number(rows[index].cells_in_top_40)).toBe(zone.top_k_cells);
     });
-    const annex = records.at(-1);
+    const annex = rows.at(-1);
     expect(annex.rank).toBe("");
-    expect(annex.priority_score).toBe("");
+    expect(annex.zone_priority).toBe("");
     expect(annex.zone_name).toBe(`'=Annex, "B"`); // formula neutralised, quoting survives
-    expect(annex.ndvi_change).toBe("-0.0412");
+  });
+
+  it("exports every scored cell in rank order and the selected plan", () => {
+    const cells = records(cellPriorityCsv({ cells: fixture.cells.geojson.features, engine: fixture.engine }));
+    expect(cells).toHaveLength(fixture.cells.scored_count);
+    expect(cells[0].cell_id).toBe(fixture.engine.top_cells[0].cell_id);
+    expect(Number(cells[0].priority_rank)).toBe(1);
+    const plan = planCsv(fixture.plan_500);
+    expect(plan).toContain("# Trees: 500");
+    expect(plan).toContain("not verified planting sites");
+    const sites = records(plan);
+    expect(sites.reduce((sum, site) => sum + Number(site.planned_trees), 0)).toBe(500);
   });
 
   it("exports a JSON snapshot without NaN or Infinity", () => {
-    const environment = { freshness: "stale", stress_score: Number.NaN, averages_24h: { pm2_5: Infinity }, records: [{ time: "2026-10-27T10:00", pm2_5: 12.5 }] };
-    const snapshot = JSON.parse(JSON.stringify(analysisSnapshot({ priority: fixture.priority, environment, scoring: fixture.scoring })));
-    expect(snapshot.official_priority).toEqual(fixture.priority);
-    expect(snapshot.modelled_air_quality.stress_score).toBeNull();
+    const environment = { freshness: "stale", averages_24h: { pm2_5: Infinity, pm10: Number.NaN }, records: [{ time: "2026-10-27T10:00", pm2_5: 12.5 }] };
+    const snapshot = JSON.parse(JSON.stringify(analysisSnapshot({ ranking, engine: fixture.engine, environment })));
+    expect(snapshot.zone_ranking.map((zone) => zone.zone_id)).toEqual(["Z03", "Z05", "Z02", "Z04", "Z01"]);
+    expect(snapshot.method.ahp.weights).toEqual(fixture.engine.method.ahp.weights);
     expect(snapshot.modelled_air_quality.averages_24h.pm2_5).toBeNull();
+    expect(snapshot.modelled_air_quality.averages_24h.pm10).toBeNull();
     expect(snapshot.modelled_air_quality.hourly_record_count).toBe(1);
-    expect(snapshot.scoring_methodology.weights).toEqual(fixture.scoring.weights);
+    expect(snapshot.modelled_air_quality.note).toContain("does not affect priority");
   });
 
   it("stamps filenames with the local calendar date", () => {

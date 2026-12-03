@@ -7,7 +7,7 @@ vi.mock("../api", async () => {
   return {
     ...actual,
     getDashboard: vi.fn(),
-    getAnalysisCurrent: vi.fn(),
+    getEnvironmentCurrent: vi.fn(),
     getSpatialCells: vi.fn(),
     getLandsatHistory: vi.fn(),
     getZoneGeojson: vi.fn(),
@@ -17,8 +17,9 @@ vi.mock("../api", async () => {
 const api = await import("../api");
 const { dashboardReducer, INITIAL_STATE, useDashboardData } = await import("./useDashboardData");
 
-const environment = (stress, freshness = "live") => ({ freshness, stress_score: stress, pm_stress_source: "modelled", records: [] });
-const withStress = (stress) => fixture.priority.map((zone) => ({ ...zone, pm_stress_score: stress }));
+// Modelled air quality, told apart by its 24-hour PM2.5 mean.
+const environment = (pm25, freshness = "live") => ({ freshness, has_modelled_values: true, averages_24h: { pm2_5: pm25 }, records: [] });
+const pm25 = (state) => state.live.environment.averages_24h.pm2_5;
 
 function deferred() {
   let resolve;
@@ -31,38 +32,41 @@ function deferred() {
 }
 
 describe("dashboardReducer", () => {
-  const loaded = dashboardReducer(INITIAL_STATE, { type: "DASHBOARD_LOADED", token: 1, at: 1, payload: { priority: withStress(60), recent_aqi: environment(60) } });
+  const loaded = dashboardReducer(INITIAL_STATE, { type: "DASHBOARD_LOADED", token: 1, at: 1, payload: { engine: fixture.engine, recent_aqi: environment(60) } });
 
-  it("updates environment and ranking together", () => {
-    const next = dashboardReducer(loaded, { type: "REFRESH_SUCCESS", token: 2, at: 2, payload: { environment: environment(100), priority: withStress(100) } });
-    expect(next.live.environment.stress_score).toBe(100);
-    expect(new Set(next.live.priority.map((zone) => zone.pm_stress_score))).toEqual(new Set([100]));
+  it("refreshes the air quality and leaves the decision engine alone", () => {
+    const next = dashboardReducer(loaded, { type: "REFRESH_SUCCESS", token: 2, at: 2, payload: environment(100) });
+    expect(pm25(next)).toBe(100);
+    expect(next.dashboard.engine).toBe(fixture.engine);
+    expect(loaded.dashboard.engine.zones[0].zone_id).toBe("Z03");
+    // A malformed refresh payload keeps the last good values.
+    expect(pm25(dashboardReducer(loaded, { type: "REFRESH_SUCCESS", token: 2, at: 2, payload: null }))).toBe(60);
   });
 
   it("ignores responses older than the data already shown", () => {
-    const newer = dashboardReducer(loaded, { type: "REFRESH_SUCCESS", token: 3, at: 3, payload: { environment: environment(100), priority: withStress(100) } });
-    const stale = dashboardReducer(newer, { type: "REFRESH_SUCCESS", token: 2, at: 4, payload: { environment: environment(10), priority: withStress(10) } });
-    expect(stale.live.environment.stress_score).toBe(100);
-    const lateDashboard = dashboardReducer(newer, { type: "DASHBOARD_LOADED", token: 1, at: 5, payload: { priority: withStress(60), recent_aqi: environment(60), summary: { a: 1 } } });
-    expect(lateDashboard.live.environment.stress_score).toBe(100);
+    const newer = dashboardReducer(loaded, { type: "REFRESH_SUCCESS", token: 3, at: 3, payload: environment(100) });
+    const stale = dashboardReducer(newer, { type: "REFRESH_SUCCESS", token: 2, at: 4, payload: environment(10) });
+    expect(pm25(stale)).toBe(100);
+    const lateDashboard = dashboardReducer(newer, { type: "DASHBOARD_LOADED", token: 1, at: 5, payload: { engine: fixture.engine, recent_aqi: environment(60), summary: { a: 1 } } });
+    expect(pm25(lateDashboard)).toBe(100);
     expect(lateDashboard.dashboard.summary).toEqual({ a: 1 });
   });
 
   it("keeps the last good data when a refresh fails and clears the error on recovery", () => {
     const failed = dashboardReducer(loaded, { type: "REFRESH_FAILURE", error: "down" });
     expect(failed.live.error).toBe("down");
-    expect(failed.live.priority).toHaveLength(5);
-    expect(failed.live.environment.stress_score).toBe(60);
-    const recovered = dashboardReducer(failed, { type: "REFRESH_SUCCESS", token: 2, at: 2, payload: { environment: environment(70), priority: withStress(70) } });
+    expect(failed.dashboard.engine.zones).toHaveLength(5);
+    expect(pm25(failed)).toBe(60);
+    const recovered = dashboardReducer(failed, { type: "REFRESH_SUCCESS", token: 2, at: 2, payload: environment(70) });
     expect(recovered.live.error).toBeNull();
   });
 
   it("ignores a refresh failure that arrives after newer data was applied", () => {
-    const newer = dashboardReducer(loaded, { type: "DASHBOARD_LOADED", token: 5, at: 5, payload: { priority: withStress(70), recent_aqi: environment(70) } });
+    const newer = dashboardReducer(loaded, { type: "DASHBOARD_LOADED", token: 5, at: 5, payload: { engine: fixture.engine, recent_aqi: environment(70) } });
     const late = dashboardReducer({ ...newer, live: { ...newer.live, refreshing: true } }, { type: "REFRESH_FAILURE", error: "timeout", token: 4 });
     expect(late.live.error).toBeNull();
     expect(late.live.refreshing).toBe(false);
-    expect(late.live.environment.stress_score).toBe(70);
+    expect(pm25(late)).toBe(70);
   });
 
   it("tracks optional sources independently", () => {
@@ -74,7 +78,7 @@ describe("dashboardReducer", () => {
 
 describe("useDashboardData", () => {
   beforeEach(() => {
-    vi.mocked(api.getDashboard).mockResolvedValue({ priority: withStress(60), recent_aqi: environment(60), summary: {} });
+    vi.mocked(api.getDashboard).mockResolvedValue({ engine: fixture.engine, recent_aqi: environment(60), summary: {} });
     vi.mocked(api.getSpatialCells).mockResolvedValue({ available: false, geojson: { features: [] } });
     vi.mocked(api.getLandsatHistory).mockRejectedValue(new api.ApiError("Landsat missing"));
     vi.mocked(api.getZoneGeojson).mockResolvedValue({ type: "FeatureCollection", features: [] });
@@ -84,12 +88,12 @@ describe("useDashboardData", () => {
     const { result } = renderHook(() => useDashboardData({ backgroundRefresh: false }));
     await waitFor(() => expect(result.current.state.dashboard.status).toBe("ready"));
     await waitFor(() => expect(result.current.state.landsat.status).toBe("error"));
-    expect(result.current.state.live.priority).toHaveLength(5);
+    expect(result.current.state.dashboard.engine.zones).toHaveLength(5);
   });
 
   it("shares one request between overlapping refreshes", async () => {
     const pending = deferred();
-    vi.mocked(api.getAnalysisCurrent).mockReturnValue(pending.promise);
+    vi.mocked(api.getEnvironmentCurrent).mockReturnValue(pending.promise);
     const { result } = renderHook(() => useDashboardData({ backgroundRefresh: false }));
     await waitFor(() => expect(result.current.state.dashboard.status).toBe("ready"));
     let first;
@@ -99,28 +103,28 @@ describe("useDashboardData", () => {
       second = result.current.refresh(true);
     });
     expect(first).toBe(second);
-    expect(api.getAnalysisCurrent).toHaveBeenCalledTimes(1);
+    expect(api.getEnvironmentCurrent).toHaveBeenCalledTimes(1);
     expect(result.current.state.live.refreshing).toBe(true);
     await act(async () => {
-      pending.resolve({ environment: environment(100), priority: withStress(100) });
+      pending.resolve(environment(100));
       await first;
     });
-    expect(result.current.state.live.environment.stress_score).toBe(100);
+    expect(pm25(result.current.state)).toBe(100);
     expect(result.current.state.live.refreshing).toBe(false);
   });
 
   it("preserves data and reports the error when refresh fails", async () => {
-    vi.mocked(api.getAnalysisCurrent).mockRejectedValue(new api.ApiError("Could not reach the GreenPulse API."));
+    vi.mocked(api.getEnvironmentCurrent).mockRejectedValue(new api.ApiError("Could not reach the GreenPulse API."));
     const { result } = renderHook(() => useDashboardData({ backgroundRefresh: false }));
     await waitFor(() => expect(result.current.state.dashboard.status).toBe("ready"));
     await act(() => result.current.refresh(true));
     expect(result.current.state.live.error).toMatch(/Could not reach/);
-    expect(result.current.state.live.priority).toHaveLength(5);
+    expect(pm25(result.current.state)).toBe(60);
   });
 
   it("lets a reload supersede a pending refresh and start a fresh one afterwards", async () => {
     const signals = [];
-    vi.mocked(api.getAnalysisCurrent).mockImplementation((options) => {
+    vi.mocked(api.getEnvironmentCurrent).mockImplementation((options) => {
       signals.push(options.signal);
       return new Promise((_resolve, reject) => options.signal.addEventListener("abort", () => reject(new api.ApiError("cancelled", { kind: "aborted" }))));
     });
@@ -142,7 +146,7 @@ describe("useDashboardData", () => {
       second = result.current.refresh(true);
     });
     expect(second).not.toBe(first);
-    expect(api.getAnalysisCurrent).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
+    expect(api.getEnvironmentCurrent).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
   });
 
   it("aborts in-flight requests on unmount", async () => {

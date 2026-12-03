@@ -8,7 +8,8 @@ vi.mock("../../api", async () => {
   return {
     ...actual,
     getDashboard: vi.fn(),
-    getAnalysisCurrent: vi.fn(),
+    getEnvironmentCurrent: vi.fn(),
+    getPlan: vi.fn(),
     getSpatialCells: vi.fn(),
     getLandsatHistory: vi.fn(),
     getZoneGeojson: vi.fn(),
@@ -25,10 +26,8 @@ const { default: App } = await import("../../App");
 const environment = {
   freshness: "cached",
   fetched_at: "2026-10-27T12:00:00Z",
-  stress_score: 60,
-  pm_stress_source: "modelled",
+  has_modelled_values: true,
   averages_24h: { pm2_5: 30, pm10: 50, record_count: 24, complete: true },
-  stress_components: { pm25_score: 50, pm10_score: 50 },
   current: { pm2_5: 31, pm10: 52, time: "2026-10-27T17:30", source: "provider_current" },
   records: [],
   provider_status: { ok: true },
@@ -47,12 +46,12 @@ const READY = {
 
 const ANSWER = {
   request_id: "r1",
-  answer: "**North-West Zone** (Z01) has the highest official priority.\n\n- Score 63.43\n- Class High\n\n<img src=x onerror=alert(1)> [map](javascript:alert(1))",
-  evidence: [{ id: "official-ranking", label: "Official priority ranking", source: "GreenPulse rule-based score", detail: "PM stress 60 (fallback)", as_of: null }],
-  facts: [{ label: "Top priority · Z01", value: "63.43", unit: "/100", detail: "North-West Zone · High", source: "Official score" }],
-  visual: { type: "table", title: "Official priority ranking", columns: ["Rank", "Zone", "Score", "Class"], rows: [["1", "Z01 · North-West Zone", "63.43", "High"]], source: "Official rule-based score" },
+  answer: "**North-West Zone** (Z01) has the highest priority.\n\n- Priority 63.43\n- 13 cells in the top 40\n\n<img src=x onerror=alert(1)> [map](javascript:alert(1))",
+  evidence: [{ id: "priority-ranking", label: "Priority ranking (decision engine)", source: "Decision engine (AHP)", detail: "AHP weights, consistency ratio 0.0038", as_of: null }],
+  facts: [{ label: "Top priority · Z01", value: "63.43", unit: "/100", detail: "North-West Zone · rank 1", source: "Decision engine" }],
+  visual: { type: "table", title: "Zone priority ranking", columns: ["Rank", "Zone", "Priority", "Top-40 cells"], rows: [["1", "Z01 · North-West Zone", "63.43", "13"]], source: "Decision engine (AHP)" },
   follow_ups: ["Why is Z01 ranked highest?"],
-  tools_used: [{ name: "get_zone_rankings", label: "Fetching the official zone ranking", status: "ok", detail: null }],
+  tools_used: [{ name: "get_zone_rankings", label: "Fetching the zone ranking", status: "ok", detail: null }],
   context_used: { page: "overview" },
   context_notes: [],
   verification: { status: "verified", checked: 1, unverified: [] },
@@ -100,19 +99,18 @@ describe("GreenPulse AI Copilot", () => {
     window.location.hash = "#/overview";
     vi.mocked(api.getDashboard).mockResolvedValue({
       summary: { total_area_hectares: 99.3075, green_cover_percent: 67.43, average_ndvi: 0.3709 },
-      priority: fixture.priority,
+      engine: fixture.engine,
       historical_ndvi: fixture.historical,
       recent_aqi: environment,
       spatial_analysis: { cell_count: 447, latest_satellite_year: 2025, season: "Oct-Dec" },
-      scoring: fixture.scoring,
       datasets: { sentinel2_zone_history: { baseline_year: 2018, latest_year: 2025, season: "Oct-Dec" } },
       notes: [],
-      data_issues: [],
     });
     vi.mocked(api.getSpatialCells).mockResolvedValue({ available: false, geojson: { type: "FeatureCollection", features: [] } });
     vi.mocked(api.getLandsatHistory).mockRejectedValue(new api.ApiError("Landsat history unavailable"));
     vi.mocked(api.getZoneGeojson).mockRejectedValue(new api.ApiError("Zone map file not found."));
-    vi.mocked(api.getAnalysisCurrent).mockResolvedValue({ environment, priority: fixture.priority });
+    vi.mocked(api.getEnvironmentCurrent).mockResolvedValue(environment);
+    vi.mocked(api.getPlan).mockImplementation(async (trees) => ({ ...fixture.plan_500, tree_budget: trees }));
     vi.mocked(api.getAiStatus).mockResolvedValue(READY);
     vi.mocked(api.getAiProgress).mockRejectedValue(new api.ApiError("No request with this ID", { status: 404 }));
     vi.mocked(api.cancelAiChat).mockResolvedValue({ cancelled: true });
@@ -125,7 +123,7 @@ describe("GreenPulse AI Copilot", () => {
     expect(within(panel).getByText("Google Gemini · gemini-3.5-flash-lite")).toBeInTheDocument();
     const starters = within(panel).getByRole("list", { name: "Suggested questions" });
     expect(within(starters).getAllByRole("button")).toHaveLength(4);
-    expect(within(starters).getByRole("button", { name: "Which campus zone has the highest environmental priority?" })).toBeInTheDocument();
+    expect(within(starters).getByRole("button", { name: "Which campus zone has the highest priority?" })).toBeInTheDocument();
     expect(within(panel).getByText("Overview", { selector: ".copilot-chip" })).toBeInTheDocument();
     await waitFor(() => expect(composer()).toHaveFocus());
 
@@ -153,7 +151,7 @@ describe("GreenPulse AI Copilot", () => {
     await act(async () => chat.resolve(ANSWER));
     const answer = await within(panel).findByText("North-West Zone", { selector: "strong" });
     const message = answer.closest(".copilot-msg");
-    expect(within(message).getByText("Score 63.43")).toBeInTheDocument();
+    expect(within(message).getByText("Priority 63.43")).toBeInTheDocument();
     // Raw HTML and link syntax from the model stay text: no image, no anchor.
     expect(message.querySelector("img")).toBeNull();
     expect(message.querySelector("a")).toBeNull();
@@ -162,8 +160,8 @@ describe("GreenPulse AI Copilot", () => {
     const facts = within(message).getByLabelText("Key figures from GreenPulse data");
     expect(within(facts).getByText("63.43")).toBeInTheDocument();
     expect(within(facts).getByText("Top priority · Z01")).toBeInTheDocument();
-    expect(within(message).getByRole("region", { name: "Official priority ranking" })).toBeInTheDocument();
-    expect(within(within(message).getByRole("list", { name: "Sources used" })).getByText("Official priority ranking")).toBeInTheDocument();
+    expect(within(message).getByRole("region", { name: "Zone priority ranking" })).toBeInTheDocument();
+    expect(within(within(message).getByRole("list", { name: "Sources used" })).getByText("Priority ranking (decision engine)")).toBeInTheDocument();
     expect(within(panel).queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -172,21 +170,21 @@ describe("GreenPulse AI Copilot", () => {
     vi.mocked(api.getAiProgress).mockResolvedValue({
       request_id: "x",
       stage: "tool",
-      label: "Fetching the official zone ranking",
-      steps: [{ tool: "get_zone_rankings", label: "Fetching the official zone ranking", status: "running" }],
+      label: "Fetching the zone ranking",
+      steps: [{ tool: "get_zone_rankings", label: "Fetching the zone ranking", status: "running" }],
       done: false,
     });
     const panel = await openCopilot();
-    fireEvent.click(within(panel).getByRole("button", { name: "Which campus zone has the highest environmental priority?" }));
-    expect(await within(panel).findByText("Fetching the official zone ranking", { selector: ".copilot-progress__label" })).toBeInTheDocument();
-    expect(within(within(panel).getByRole("list", { name: "Data tools" })).getByText("Fetching the official zone ranking")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Which campus zone has the highest priority?" }));
+    expect(await within(panel).findByText("Fetching the zone ranking", { selector: ".copilot-progress__label" })).toBeInTheDocument();
+    expect(within(within(panel).getByRole("list", { name: "Data tools" })).getByText("Fetching the zone ranking")).toBeInTheDocument();
 
     await act(async () => chat.resolve(ANSWER));
     const followUp = await within(panel).findByRole("button", { name: "Why is Z01 ranked highest?" });
     fireEvent.click(followUp);
     expect(chat.body.message).toBe("Why is Z01 ranked highest?");
     expect(chat.body.history).toEqual([
-      { role: "user", content: "Which campus zone has the highest environmental priority?" },
+      { role: "user", content: "Which campus zone has the highest priority?" },
       { role: "assistant", content: ANSWER.answer },
     ]);
   });
@@ -315,10 +313,10 @@ describe("GreenPulse AI Copilot", () => {
     await within(panel).findByText("North-West Zone", { selector: "strong" });
 
     navigate("#/scenario");
-    await screen.findByRole("heading", { name: "What-if priority analysis" });
+    await screen.findByRole("heading", { name: "What-if weights and planting plans" });
     expect(screen.getByRole("dialog", { name: "GreenPulse AI Copilot" })).toBe(panel);
     expect(within(panel).getByText("Scenario Lab", { selector: ".copilot-chip" })).toBeInTheDocument();
-    expect(within(panel).getByText("Scenario weights (experimental)")).toBeInTheDocument();
+    expect(within(panel).getByText("Scenario weights (hypothetical)")).toBeInTheDocument();
     expect(within(panel).getByText("Asked on Overview")).toBeInTheDocument(); // history keeps its own context
 
     fireEvent.change(composer(), { target: { value: "What changed in my Scenario Lab?" } });
@@ -326,7 +324,7 @@ describe("GreenPulse AI Copilot", () => {
     await waitFor(() => expect(api.postAiChat).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.postAiChat).mock.calls[1][0].context).toEqual({
       page: "scenario",
-      scenario_weights: { low_green_cover: 35, ndvi_decline: 25, built_up_pressure: 20, tree_gap: 10, pm_stress: 10 },
+      scenario_weights: { heat: 35.1, vegetation_deficit: 35.1, confirmed_decline: 18.9, built_up: 10.9 },
     });
   });
 
@@ -368,7 +366,7 @@ describe("GreenPulse AI Copilot", () => {
     const panel = await openCopilot();
     expect(await within(panel).findByText(/configuration needs attention/)).toBeInTheDocument();
     expect(composer()).toBeDisabled();
-    expect(within(panel).getByRole("button", { name: "Which campus zone has the highest environmental priority?" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Which campus zone has the highest priority?" })).toBeDisabled();
   });
 
   it("hides the launcher when the server disables the assistant", async () => {

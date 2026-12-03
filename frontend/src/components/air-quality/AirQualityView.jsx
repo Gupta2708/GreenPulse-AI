@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Clock3, Gauge, Info, RefreshCw, WifiOff, Wind } from "lucide-react";
+import { Clock3, Info, RefreshCw, WifiOff, Wind } from "lucide-react";
 import { useCopilotViewContext } from "../../context/CopilotContext";
 import { AIR_QUALITY_LABEL } from "../../lib/constants";
 import { formatNumber } from "../../lib/numbers";
 import { formatDateTime } from "../../lib/time";
-import { Alert, EmptyState, PageHeader, Panel, SegmentedControl, SectionTitle, Skeleton, StatTile } from "../common/Primitives";
+import { Alert, EmptyState, PageHeader, Panel, SegmentedControl, Skeleton, StatTile } from "../common/Primitives";
 import AirQualityChart from "../charts/AirQualityChart";
 
 const RANGES = [
@@ -13,16 +13,14 @@ const RANGES = [
   { value: 168, label: "7D" },
 ];
 
-export default function AirQualityView({ environment, freshness, loading, refreshing, refreshError, online, onRefresh, scoring }) {
+export default function AirQualityView({ environment, freshness, loading, refreshing, refreshError, online, onRefresh }) {
   const [range, setRange] = useState(24);
   useCopilotViewContext("air", { range });
   const records = environment?.records || [];
   const visible = records.slice(-range);
   const current = environment?.current || {};
   const averages = environment?.averages_24h || {};
-  const components = environment?.stress_components || {};
   const quality = environment?.data_quality || {};
-  const pmConfig = scoring?.pm || { pm25_full_scale: 60, pm10_full_scale: 100, pm25_weight: 0.6, pm10_weight: 0.4, fallback_score: 60 };
   const currentSource = current.source === "provider_current" ? "Provider current estimate" : current.source === "latest_hourly" ? "Latest hourly value" : "Unavailable";
 
   return (
@@ -31,7 +29,7 @@ export default function AirQualityView({ environment, freshness, loading, refres
         id="view-title"
         eyebrow="Air quality"
         title="Modelled particulate context"
-        description="Regional PM2.5 and PM10 near the campus coordinates from the Open-Meteo / CAMS model, used as a shared input to the official ranking."
+        description="Regional PM2.5 and PM10 near the campus coordinates from the Open-Meteo / CAMS model. Shown as context only: air quality does not affect the priority."
         actions={
           <button type="button" className="button button--primary" onClick={onRefresh} disabled={refreshing || loading}>
             <RefreshCw size={16} className={refreshing ? "is-spinning" : ""} aria-hidden="true" />
@@ -42,7 +40,7 @@ export default function AirQualityView({ environment, freshness, loading, refres
 
       <div className="disclaimer" role="note">
         <Info size={17} aria-hidden="true" />
-        <p><strong>{AIR_QUALITY_LABEL}</strong> PM stress is a project-specific normalised score, not an official regulatory AQI.</p>
+        <p><strong>{AIR_QUALITY_LABEL}</strong> One regional value cannot tell campus cells apart, so it is not a priority criterion. These are not an official regulatory AQI.</p>
       </div>
 
       {!online && (
@@ -71,16 +69,15 @@ export default function AirQualityView({ environment, freshness, loading, refres
           <div><dt>Model time (latest value)</dt><dd>{freshness.modelTime || "Unavailable"}</dd></div>
           <div><dt>Last successful provider fetch</dt><dd>{freshness.fetched || "Never"}</dd></div>
           <div><dt>Checked by API</dt><dd>{formatDateTime(environment?.checked_at)}</dd></div>
-          <div><dt>Ranking input</dt><dd>{freshness.fallback ? `Documented fallback (${formatNumber(pmConfig.fallback_score, 0)})` : "Modelled PM stress"}</dd></div>
+          <div><dt>Effect on priority</dt><dd>None — regional context only</dd></div>
         </dl>
       </Panel>
 
-      <section className="stat-grid stat-grid--6" aria-label="Particulate summary">
+      <section className="stat-grid stat-grid--5" aria-label="Particulate summary">
         <StatTile icon={Wind} label="Current PM2.5" loading={loading} value={formatNumber(current.pm2_5, 1)} unit="µg/m³" context={`${currentSource}${current.time ? ` · ${formatDateTime(current.time, { year: false })}` : ""}`} />
         <StatTile icon={Wind} label="Current PM10" loading={loading} value={formatNumber(current.pm10, 1)} unit="µg/m³" context={currentSource} />
         <StatTile label="24-h mean PM2.5" loading={loading} value={formatNumber(averages.pm2_5, 1)} unit="µg/m³" context={`${averages.record_count ?? 0} complete hourly records${averages.complete === false && averages.record_count ? " (partial)" : ""}`} />
         <StatTile label="24-h mean PM10" loading={loading} value={formatNumber(averages.pm10, 1)} unit="µg/m³" context={averages.window_start ? `${formatDateTime(averages.window_start, { year: false })} – ${formatDateTime(averages.window_end, { year: false })}` : "No averaging window"} />
-        <StatTile icon={Gauge} label="Regional PM stress" loading={loading} value={formatNumber(environment?.stress_score, 1)} unit="/ 100" context={freshness.fallback ? "Fallback value" : "Normalised project score"} />
         <StatTile label="Hourly records" loading={loading} value={String(records.length)} context={`${quality.forecast_records_excluded ?? 0} future hours excluded · ${quality.invalid_values ?? 0} invalid values`} />
       </section>
 
@@ -97,31 +94,10 @@ export default function AirQualityView({ environment, freshness, loading, refres
         ) : visible.length ? (
           <AirQualityChart records={visible} rangeHours={range} />
         ) : (
-          <EmptyState title="No modelled history">The provider is unavailable and no cached response exists. The ranking uses the documented fallback PM stress.</EmptyState>
+          <EmptyState title="No modelled history">The provider is unavailable and no cached response exists. The priority is unaffected: it does not use air quality.</EmptyState>
         )}
       </Panel>
 
-      <Panel aria-labelledby="pm-method-title">
-        <SectionTitle id="pm-method-title" title="How PM stress is calculated" description="From the most recent 24 complete hourly records at or before the current hour." />
-        <ol className="calc-steps">
-          <li>
-            <span>PM2.5 score</span>
-            <code>min({formatNumber(averages.pm2_5, 2)} ÷ {formatNumber(pmConfig.pm25_full_scale, 0)} × 100, 100) = {formatNumber(components.pm25_score, 1)}</code>
-          </li>
-          <li>
-            <span>PM10 score</span>
-            <code>min({formatNumber(averages.pm10, 2)} ÷ {formatNumber(pmConfig.pm10_full_scale, 0)} × 100, 100) = {formatNumber(components.pm10_score, 1)}</code>
-          </li>
-          <li>
-            <span>PM stress</span>
-            <code>{formatNumber(pmConfig.pm25_weight, 1)} × {formatNumber(components.pm25_score, 1)} + {formatNumber(pmConfig.pm10_weight, 1)} × {formatNumber(components.pm10_score, 1)} = {formatNumber(environment?.stress_score, 1)}</code>
-          </li>
-        </ol>
-        <p className="fine-print">
-          The 60 and 100 µg/m³ values are the project's normalisation caps, not regulatory standards. Because one regional value applies to every zone,
-          PM stress contributes the same points to each zone total and does not change their relative order.
-        </p>
-      </Panel>
     </div>
   );
 }

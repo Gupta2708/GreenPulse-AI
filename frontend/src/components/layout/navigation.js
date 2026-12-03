@@ -7,7 +7,7 @@ export const NAV_ITEMS = [
   { id: "air-quality", label: "Air Quality", icon: Wind },
   { id: "compare", label: "Zone Comparison", icon: Columns3 },
   { id: "scenario", label: "Scenario Lab", icon: FlaskConical },
-  { id: "ml", label: "ML Intelligence", icon: BrainCircuit },
+  { id: "models", label: "Models & validation", icon: BrainCircuit },
   { id: "insights", label: "Insights & Methodology", icon: Lightbulb },
 ];
 

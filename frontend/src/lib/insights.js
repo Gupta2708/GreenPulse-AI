@@ -1,48 +1,100 @@
 /**
- * Deterministic insights. Every item lists the exact source fields it was derived from;
- * no causes are inferred.
+ * Deterministic insights from the decision engine and the loaded datasets. Every item lists the
+ * exact source fields it was derived from; no causes are inferred.
  */
-import { contributions, extreme, inlineLabel, scoredZones, topDrivers, zoneLabel } from "./analysis";
+import { extreme, inlineLabel, zoneLabel } from "./analysis";
+import { DEFAULT_TOP_K } from "./constants";
 import { formatNumber, formatPercent, toNumber } from "./numbers";
+import { scoredCells, topCriteria, zoneContributions } from "./priority";
 
-const ZONE_SOURCE = "Official zone priority table (/dashboard)";
+const ENGINE_SOURCE = "Decision engine (cell_priority.csv, AHP weights)";
 
-export function buildInsights(priority = [], cellFeatures = []) {
-  const zones = scoredZones(priority);
-  const cells = (cellFeatures || []).map((feature) => feature?.properties || feature).filter(Boolean);
+export function buildInsights(ranking = [], cellFeatures = []) {
+  const zones = (ranking || []).filter((zone) => toNumber(zone?.mean_priority) !== null);
+  const allCells = (cellFeatures || []).map((feature) => feature?.properties || feature).filter(Boolean);
+  const cells = scoredCells(allCells);
   const insights = [];
 
   const top = zones[0];
   if (top) {
-    const drivers = topDrivers(top, 2);
+    const drivers = topCriteria(zoneContributions(top), 2);
     insights.push({
       id: "highest-priority",
-      title: "Highest official priority",
-      value: formatNumber(top.priority_score, 2),
+      title: "Highest zone priority",
+      value: formatNumber(top.mean_priority, 2),
       unit: "/ 100",
       zoneId: top.zone_id,
       location: zoneLabel(top),
       tone: "urgent",
-      detail: `${top.priority_class} class. Largest weighted contributors: ${drivers.map((driver) => `${inlineLabel(driver.label)} (${formatNumber(driver.contribution, 2)} pts)`).join(" and ")}.`,
-      evidence: [`priority_score = ${formatNumber(top.priority_score, 2)}`, `rank = ${top.rank}`, ZONE_SOURCE],
+      detail: `Area-weighted mean of ${top.cells} cell priorities; ${top.top_k_cells} of its cells are in the campus top ${DEFAULT_TOP_K}. Largest weighted criteria: ${drivers.map((driver) => `${inlineLabel(driver.label)} (${formatNumber(driver.points, 2)} pts)`).join(" and ")}.`,
+      evidence: [`mean_priority = ${formatNumber(top.mean_priority, 2)}`, `rank = ${top.rank}`, ENGINE_SOURCE],
     });
   }
 
-  const decline = extreme(zones, "ndvi_change", "min");
-  if (decline) {
-    const declined = decline.value < 0;
+  const best = [...cells].sort((a, b) => (toNumber(a.priority_rank) ?? Infinity) - (toNumber(b.priority_rank) ?? Infinity))[0];
+  if (best) {
     insights.push({
-      id: "largest-decline",
-      title: declined ? "Largest vegetation decline" : "No zone shows NDVI decline",
-      value: formatNumber(decline.value, 3, { signed: true }),
-      unit: "NDVI",
-      zoneId: decline.record.zone_id,
-      location: zoneLabel(decline.record),
-      tone: decline.value <= -0.05 ? "high" : "moderate",
-      detail: declined
-        ? `Sentinel-2 ${decline.record.first_year}→${decline.record.latest_year} seasonal NDVI fell from ${formatNumber(decline.record.first_year_mean_ndvi, 3)} to ${formatNumber(decline.record.latest_year_mean_ndvi, 3)}. NDVI change alone does not establish a cause.`
-        : `Smallest Sentinel-2 ${decline.record.first_year}→${decline.record.latest_year} change: NDVI went from ${formatNumber(decline.record.first_year_mean_ndvi, 3)} to ${formatNumber(decline.record.latest_year_mean_ndvi, 3)}; no scored zone declined.`,
-      evidence: ["ndvi_change = latest − baseline mean NDVI", "Sentinel-2 seasonal composites"],
+      id: "top-cell",
+      title: "Highest-priority cell",
+      value: formatNumber(best.priority_score, 1),
+      unit: "/ 100",
+      zoneId: best.zone_id,
+      cellId: best.cell_id,
+      location: `${best.cell_id} · ${best.zone_name || best.zone_id}`,
+      tone: "high",
+      detail: `Rank 1 of ${cells.length} scored cells. It stays in the top ${DEFAULT_TOP_K} in ${formatPercent((toNumber(best.top_k_probability) ?? 0) * 100, 0)} of 2,000 random weight draws.`,
+      evidence: ["priority_rank = 1", "top_k_probability", ENGINE_SOURCE],
+    });
+  }
+
+  const robust = cells.filter((cell) => (toNumber(cell.top_k_probability) ?? 0) >= 0.8);
+  if (cells.length) {
+    const byZone = robust.reduce((acc, cell) => ({ ...acc, [cell.zone_name || cell.zone_id]: (acc[cell.zone_name || cell.zone_id] || 0) + 1 }), {});
+    const lead = Object.entries(byZone).sort((a, b) => b[1] - a[1])[0];
+    insights.push({
+      id: "robust-cells",
+      title: "Robust top cells",
+      value: String(robust.length),
+      unit: `of ${DEFAULT_TOP_K}`,
+      zoneId: robust[0]?.zone_id ?? null,
+      location: lead ? `Most in ${lead[0]} (${lead[1]})` : "None",
+      tone: "low",
+      detail: `Cells that stay in the top ${DEFAULT_TOP_K} in at least 80% of 2,000 random AHP weight draws: a safe shortlist whatever the exact weights.`,
+      evidence: ["top_k_probability ≥ 0.8", "Monte Carlo weight test"],
+    });
+  }
+
+  const declining = cells.filter((cell) => cell.confirmed_decline_flag === true || cell.confirmed_decline_flag === "true");
+  if (cells.length) {
+    const byZone = declining.reduce((acc, cell) => ({ ...acc, [cell.zone_id]: (acc[cell.zone_id] || 0) + 1 }), {});
+    const leadId = Object.entries(byZone).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const leadZone = zones.find((zone) => String(zone.zone_id) === String(leadId));
+    insights.push({
+      id: "confirmed-decline",
+      title: "Confirmed vegetation decline",
+      value: String(declining.length),
+      unit: `of ${cells.length} cells`,
+      zoneId: leadId ?? null,
+      location: leadZone ? `Most in ${zoneLabel(leadZone)} (${byZone[leadId]})` : "No confirmed decline",
+      tone: "high",
+      detail: "Decline counts only where the monthly seasonal-Kendall test is significant and the annual Sen slope is also negative. The trend test does not identify a cause.",
+      evidence: ["confirmed_decline_flag", "cell_monthly_trends.csv", "cell_trends.csv"],
+    });
+  }
+
+  const hottest = extreme(cells, "lst_mean", "max");
+  if (hottest) {
+    insights.push({
+      id: "hottest-cell",
+      title: "Hottest cell in summer",
+      value: formatNumber(hottest.value, 1),
+      unit: "°C",
+      zoneId: hottest.record.zone_id,
+      cellId: hottest.record.cell_id,
+      location: `${hottest.record.cell_id} · ${hottest.record.zone_name || hottest.record.zone_id}`,
+      tone: "moderate",
+      detail: "Mean April–June land surface temperature 2014–2025 (Landsat). Surface temperature, not air temperature; 100 m thermal data smoothed to 50 m.",
+      evidence: ["lst_mean", "cells_heat.csv"],
     });
   }
 
@@ -55,74 +107,28 @@ export function buildInsights(priority = [], cellFeatures = []) {
       zoneId: lowestGreen.record.zone_id,
       location: zoneLabel(lowestGreen.record),
       tone: "moderate",
-      detail: `Smallest mapped green-cover share among the ${zones.length} scored zones (campus-calibrated NDVI threshold).`,
+      detail: `Smallest mapped green-cover share among the ${zones.length} zones (campus-calibrated NDVI threshold). Descriptive context; the priority uses the vegetation-deficit criterion.`,
       evidence: ["green_cover_percent", "thapar_zone_ndvi_green_cover.csv"],
     });
   }
 
-  const highestBuilt = extreme(zones, "built_up_percent", "max");
-  if (highestBuilt) {
-    insights.push({
-      id: "highest-built",
-      title: "Highest built-up pressure",
-      value: formatPercent(highestBuilt.value),
-      zoneId: highestBuilt.record.zone_id,
-      location: zoneLabel(highestBuilt.record),
-      tone: "high",
-      detail: "Largest Dynamic World built-up share. Dynamic World is a supporting ~10 m indicator, not building-level ground truth.",
-      evidence: ["built_up_percent", "thapar_zone_land_cover.csv"],
-    });
-  }
-
-  const stable = zones
-    .map((record) => ({ record, value: toNumber(record.ndvi_change) }))
-    .filter((item) => item.value !== null)
-    .sort((a, b) => Math.abs(a.value) - Math.abs(b.value) || String(a.record.zone_id).localeCompare(String(b.record.zone_id)))[0];
-  if (stable) {
-    insights.push({
-      id: "most-stable",
-      title: "Most stable vegetation",
-      value: formatNumber(stable.value, 3, { signed: true }),
-      unit: "NDVI",
-      zoneId: stable.record.zone_id,
-      location: zoneLabel(stable.record),
-      tone: "low",
-      detail: "Baseline-to-latest NDVI change closest to zero among the zone series.",
-      evidence: ["min |ndvi_change|", "Sentinel-2 seasonal composites"],
-    });
-  }
-
-  const plantableCells = cells.filter((cell) => (toNumber(cell.potential_plantable_percent) ?? 0) > 0);
-  if (cells.length) {
-    const best = extreme(plantableCells, "potential_plantable_percent", "max");
+  const plantableCells = allCells.filter((cell) => (toNumber(cell.potential_plantable_percent) ?? 0) > 0);
+  if (allCells.length) {
+    const bestPlantable = extreme(plantableCells, "potential_plantable_percent", "max");
     const zonesWithPotential = [...new Set(plantableCells.map((cell) => cell.zone_name || cell.zone_id))];
     insights.push({
       id: "plantable-potential",
       title: "Mapped plantable potential",
       value: String(plantableCells.length),
-      unit: `of ${cells.length} cells`,
-      zoneId: best?.record?.zone_id ?? null,
-      cellId: best?.record?.cell_id ?? null,
+      unit: `of ${allCells.length} cells`,
+      zoneId: bestPlantable?.record?.zone_id ?? null,
+      cellId: bestPlantable?.record?.cell_id ?? null,
       location: zonesWithPotential.length ? zonesWithPotential.join(", ") : "No cells with mapped potential",
       tone: "low",
-      detail: best
-        ? `Highest share: ${best.record.cell_id} (${formatPercent(best.value)}). Mapped potential is a land-cover indicator, not a validated planting site — field review is required.`
+      detail: bestPlantable
+        ? `Highest share: ${bestPlantable.record.cell_id} (${formatPercent(bestPlantable.value)}). Mapped potential is a land-cover indicator, not a validated planting site — field review is required.`
         : "No 50 m cell has a mapped potential-plantable share above zero.",
       evidence: ["potential_plantable_percent > 0", "thapar_50m_master_current_2025.csv"],
-    });
-  }
-
-  const lowestTree = extreme(zones, "tree_percent", "min");
-  if (lowestTree) {
-    insights.push({
-      id: "lowest-tree",
-      title: "Lowest tree cover",
-      value: formatPercent(lowestTree.value),
-      zoneId: lowestTree.record.zone_id,
-      location: zoneLabel(lowestTree.record),
-      tone: "moderate",
-      detail: `Tree-gap component ${formatNumber(contributions(lowestTree.record).find((item) => item.key === "tree_gap")?.score, 1)} of 100.`,
-      evidence: ["tree_percent", "thapar_zone_land_cover.csv"],
     });
   }
 

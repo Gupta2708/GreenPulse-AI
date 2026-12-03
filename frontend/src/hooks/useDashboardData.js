@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import { getAnalysisCurrent, getDashboard, getLandsatHistory, getSpatialCells, getZoneGeojson, isAbortError } from "../api";
+import { getDashboard, getEnvironmentCurrent, getLandsatHistory, getSpatialCells, getZoneGeojson, isAbortError } from "../api";
 
 export const REFRESH_INTERVAL_MS = 12 * 60 * 1000;
 const SCHEDULER_TICK_MS = 60 * 1000;
@@ -7,9 +7,11 @@ const SCHEDULER_TICK_MS = 60 * 1000;
 const source = (extra = {}) => ({ status: "loading", error: null, ...extra });
 
 export const INITIAL_STATE = {
-  dashboard: source({ summary: {}, historical: [], spatial: {}, scoring: null, datasets: {}, notes: [], dataIssues: [], generatedAt: null }),
-  // Environment and priority always change together (same PM stress input).
-  live: { environment: null, priority: [], token: 0, refreshing: false, error: null, lastSuccessAt: null, lastAttemptAt: null },
+  // `engine` is the decision engine (method, zone ranking, top cells, default plan); it changes only
+  // when the offline ML run is repeated, so it loads with the dashboard and is never polled.
+  dashboard: source({ summary: {}, historical: [], spatial: {}, engine: null, datasets: {}, notes: [], generatedAt: null }),
+  // Modelled air quality is the only live input (regional context; it does not affect priority).
+  live: { environment: null, token: 0, refreshing: false, error: null, lastSuccessAt: null, lastAttemptAt: null },
   cells: source({ data: null }),
   landsat: source({ records: [], metadata: null }),
   zones: source({ geojson: null }),
@@ -27,17 +29,16 @@ export function dashboardReducer(state, action) {
         summary: payload.summary || {},
         historical: payload.historical_ndvi || [],
         spatial: payload.spatial_analysis || {},
-        scoring: payload.scoring || null,
+        engine: payload.engine || null,
         datasets: payload.datasets || {},
         notes: payload.notes || [],
-        dataIssues: payload.data_issues || [],
         generatedAt: payload.generated_at || null,
       };
       if (action.token < state.live.token) return { ...state, dashboard };
       return {
         ...state,
         dashboard,
-        live: { ...state.live, environment: payload.recent_aqi || null, priority: payload.priority || [], token: action.token, lastSuccessAt: action.at },
+        live: { ...state.live, environment: payload.recent_aqi || null, token: action.token, lastSuccessAt: action.at },
       };
     }
     case "DASHBOARD_FAILED":
@@ -46,14 +47,12 @@ export function dashboardReducer(state, action) {
       return { ...state, live: { ...state.live, refreshing: true, lastAttemptAt: action.at } };
     case "REFRESH_SUCCESS": {
       if (action.token < state.live.token) return { ...state, live: { ...state.live, refreshing: false } };
-      const payload = action.payload || {};
+      const payload = action.payload && typeof action.payload === "object" ? action.payload : null;
       return {
         ...state,
-        dashboard: payload.scoring ? { ...state.dashboard, scoring: payload.scoring, dataIssues: payload.data_issues || state.dashboard.dataIssues } : state.dashboard,
         live: {
           ...state.live,
-          environment: payload.environment || state.live.environment,
-          priority: Array.isArray(payload.priority) ? payload.priority : state.live.priority,
+          environment: payload?.freshness ? payload : state.live.environment,
           token: action.token,
           refreshing: false,
           error: null,
@@ -114,7 +113,7 @@ export function useDashboardData({ backgroundRefresh = true } = {}) {
       .catch((error) => !isAbortError(error) && dispatch({ type: "SOURCE_FAILED", key: "zones", error: error.message }));
   }, []);
 
-  /** Refresh modelled PM and the official ranking together. Concurrent calls share one request. */
+  /** Refresh the modelled air quality. Concurrent calls share one request. */
   const refresh = useCallback((force = false) => {
     if (inFlightRef.current) return inFlightRef.current;
     const controller = new AbortController();
@@ -123,7 +122,7 @@ export function useDashboardData({ backgroundRefresh = true } = {}) {
     lastAttemptRef.current = Date.now();
     dispatch({ type: "REFRESH_START", at: Date.now() });
 
-    const promise = getAnalysisCurrent({ refresh: force, signal: controller.signal })
+    const promise = getEnvironmentCurrent({ refresh: force, signal: controller.signal })
       .then((payload) => dispatch({ type: "REFRESH_SUCCESS", payload, token, at: Date.now() }))
       .catch((error) => {
         if (!isAbortError(error)) dispatch({ type: "REFRESH_FAILURE", error: error.message, token });

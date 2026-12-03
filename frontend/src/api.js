@@ -80,8 +80,9 @@ export function getDashboard(options) {
   return request("/dashboard", { timeoutMs: 45000, ...options });
 }
 
-export function getAnalysisCurrent({ refresh = false, ...options } = {}) {
-  return request(`/api/analysis/current${refresh ? "?refresh=true" : ""}`, { timeoutMs: 45000, ...options });
+/** Modelled air quality (regional context; it does not affect priority). */
+export function getEnvironmentCurrent({ refresh = false, ...options } = {}) {
+  return request(`/api/environment/current${refresh ? "?refresh=true" : ""}`, { timeoutMs: 45000, ...options });
 }
 
 export function getSpatialCells(options) {
@@ -97,18 +98,16 @@ export function getLandsatHistory(options) {
   return request("/zones/landsat-history", options);
 }
 
-// ---- Experimental ML results (read-only, produced offline by `python -m ml run`) ----
+// ---- Decision engine and model results (read-only, produced offline by `python -m ml run`) ----
 
+/** A precomputed planting plan for one of the available tree budgets. */
+export function getPlan(trees, options) {
+  return request(`/api/plan?trees=${encodeURIComponent(trees)}`, options);
+}
+
+/** Model cards, validation metrics and figures for the "Models & validation" page. */
 export function getMlSummary(options) {
   return request("/api/ml/summary", options);
-}
-
-export function getMlCells(options) {
-  return request("/api/ml/cells", options);
-}
-
-export function getMlPlan(trees, options) {
-  return request(`/api/ml/plan?trees=${encodeURIComponent(trees)}`, options);
 }
 
 export function mlFigureUrl(name) {

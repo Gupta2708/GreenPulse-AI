@@ -1,32 +1,29 @@
 /**
- * Helpers for the experimental ML Intelligence view. Pure functions so they are easy to test.
+ * Helpers for the planting plan and the Models & validation page. Pure functions so they are easy to test.
  */
 import { toNumber } from "./numbers";
 
 /**
- * Merge per-cell ML results into the 50 m cell GeoJSON. When a plan is given, its allocation
- * replaces the default plan (cells not in the plan get 0 trees).
+ * Show a precomputed planting plan on the 50 m cells: its allocation replaces the default plan's
+ * `planned_trees` / `expected_cooling_c` (scored cells not in the plan get 0; unscored cells stay null).
  */
-export function mergeMlCells(cellGeojson, mlCells, planSites = null) {
+export function applyPlan(cellGeojson, planSites) {
   const features = cellGeojson?.features;
-  if (!Array.isArray(features) || !features.length) return null;
-  const byId = new Map((mlCells || []).map((row) => [String(row.cell_id), row]));
-  const planned = planSites ? new Map(planSites.map((site) => [String(site.cell_id), site])) : null;
+  if (!Array.isArray(features) || !features.length || !Array.isArray(planSites)) return cellGeojson || null;
+  const planned = new Map(planSites.map((site) => [String(site.cell_id), site]));
   return {
-    type: "FeatureCollection",
+    ...cellGeojson,
     features: features.map((feature) => {
-      const id = String(feature?.properties?.cell_id ?? feature?.id ?? "");
-      const ml = byId.get(id) || {};
-      const properties = { ...feature.properties };
-      for (const [key, value] of Object.entries(ml)) {
-        if (key.startsWith("ml_")) properties[key] = value;
-      }
-      if (planned) {
-        const site = planned.get(id);
-        properties.ml_planned_trees = byId.has(id) ? site?.planned_trees ?? 0 : null;
-        properties.ml_expected_cooling_c = site?.expected_cooling_c ?? (byId.has(id) ? 0 : null);
-      }
-      return { ...feature, properties };
+      const properties = feature?.properties || {};
+      const site = planned.get(String(properties.cell_id));
+      return {
+        ...feature,
+        properties: {
+          ...properties,
+          planned_trees: properties.scored ? site?.planned_trees ?? 0 : null,
+          expected_cooling_c: properties.scored ? site?.expected_cooling_c ?? 0 : null,
+        },
+      };
     }),
   };
 }

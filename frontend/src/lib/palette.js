@@ -2,6 +2,7 @@
  * Chart colours. Categorical sets were checked with the data-viz palette validator
  * (lightness band, chroma floor, CVD separation, contrast) against the app surfaces:
  * light #ffffff and dark #141f1a. The order is part of the CVD-safety guarantee.
+ * `factors` colours the four decision criteria in CRITERIA order (the fifth is spare).
  */
 export const CHART_PALETTES = {
   light: {
@@ -28,14 +29,6 @@ export const CHART_PALETTES = {
     text: "#97a49b",
     surface: "#141f1a",
   },
-};
-
-/** Status palette for priority classes (always paired with a text label). */
-export const PRIORITY_COLORS = {
-  Low: "#0ca30c",
-  Moderate: "#fab219",
-  High: "#ec835a",
-  Urgent: "#d03b3b",
 };
 
 export const NO_DATA_COLOR = "#9aa29c";

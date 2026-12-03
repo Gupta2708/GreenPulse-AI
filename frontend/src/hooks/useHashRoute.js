@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 
-export const VIEW_IDS = ["overview", "map", "trends", "air-quality", "compare", "scenario", "ml", "insights", "report"];
+export const VIEW_IDS = ["overview", "map", "trends", "air-quality", "compare", "scenario", "models", "insights", "report"];
+
+// Old links keep working: the ML Intelligence page became "Models & validation".
+const ROUTE_ALIASES = { ml: "models" };
 
 /** Parse "#/map?zone=Z01&layer=ndvi" into { view, params }. Unknown views fall back to overview. */
 export function parseHash(hash) {
   const text = String(hash || "").replace(/^#\/?/, "");
   const [path, query = ""] = text.split("?");
-  const view = VIEW_IDS.includes(path) ? path : "overview";
+  const name = ROUTE_ALIASES[path] || path;
+  const view = VIEW_IDS.includes(name) ? name : "overview";
   return { view, params: Object.fromEntries(new URLSearchParams(query)) };
 }
 

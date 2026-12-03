@@ -3,18 +3,24 @@ import { Download } from "lucide-react";
 import { usePreferences } from "../../context/PreferencesContext";
 import { formatNumber } from "../../lib/numbers";
 import { ErrorBoundary, PageHeader, Panel, SectionTitle } from "../common/Primitives";
-import { FactorLegend } from "../charts/ContributionBar";
+import { CriteriaLegend } from "../charts/CriteriaBar";
 import CampusMap from "./CampusMap";
 import LayerSwitcher from "./LayerSwitcher";
 import { LAYER_CONFIGS } from "./layerConfig";
-import PriorityTable from "./PriorityTable";
 import SelectionPanel from "./SelectionPanel";
+import ZoneRankingTable from "./ZoneRankingTable";
 
 export default function SpatialExplorer({
-  priority,
+  ranking,
   priorityByZone,
   zones,
   cells,
+  cellGeojson,
+  layerConfigs,
+  weights,
+  clusterLabels,
+  scoredCount,
+  planBudget,
   activeLayer,
   onLayerChange,
   opacity,
@@ -25,15 +31,14 @@ export default function SpatialExplorer({
   onSelectZone,
   onSelectCell,
   onViewCellHistory,
-  scoring,
-  freshnessLabel,
   onExportRanking,
+  onExportCells,
 }) {
   const opacityId = useId();
   const workspaceRef = useRef(null);
   const { reducedMotion } = usePreferences();
-  const config = LAYER_CONFIGS[activeLayer] || LAYER_CONFIGS.priority;
-  const cellsAvailable = Boolean(cells.data?.geojson?.features?.length);
+  const config = layerConfigs?.[activeLayer] || LAYER_CONFIGS[activeLayer] || LAYER_CONFIGS.priority;
+  const cellsAvailable = Boolean(cellGeojson?.features?.length);
 
   // The ranking sits below the map; bring the updated map and details back into view.
   const selectFromTable = (zoneId) => {
@@ -49,8 +54,8 @@ export default function SpatialExplorer({
       <PageHeader
         id="view-title"
         eyebrow="Spatial explorer"
-        title="Campus environmental map"
-        description="Switch between the official zone priority layer and 50 m Sentinel-2 / Dynamic World indicator layers. Select any zone or cell to inspect it."
+        title="Campus priority map"
+        description="Cell priority from the AHP-weighted decision engine, its model outputs and the 50 m Sentinel-2 / Dynamic World indicators. Select any cell or zone to see why it ranks where it does."
       />
 
       <Panel className="map-toolbar" aria-label="Map controls">
@@ -58,6 +63,7 @@ export default function SpatialExplorer({
         <div className="map-toolbar__aside">
           <p className="map-toolbar__description">
             <strong>{config.label}.</strong> {config.description}
+            {config.id === "plan" && planBudget ? ` Showing the ${planBudget}-tree plan (change it in Scenario Lab).` : ""}
           </p>
           <label className="range-field" htmlFor={opacityId}>
             <span>Fill opacity <output>{formatNumber(opacity * 100, 0)}%</output></span>
@@ -71,10 +77,11 @@ export default function SpatialExplorer({
           <CampusMap
             zoneGeojson={zones.geojson}
             zonesStatus={zones.status}
-            cellGeojson={cells.data?.geojson}
+            cellGeojson={cellGeojson}
             cellsStatus={cells.status}
             priorityByZone={priorityByZone}
             activeLayer={activeLayer}
+            layerConfigs={layerConfigs}
             selectedZoneId={selectedZone?.zone_id}
             selectedCellId={selectedCell?.cell_id}
             focusRequest={focusRequest}
@@ -87,9 +94,10 @@ export default function SpatialExplorer({
           <SelectionPanel
             zone={selectedZone}
             cell={selectedCell}
-            scoring={scoring}
-            freshnessLabel={freshnessLabel}
-            rankedCount={priority.filter((zone) => zone.rank !== null && zone.rank !== undefined).length}
+            weights={weights}
+            clusterLabels={clusterLabels}
+            rankedCount={ranking.length}
+            scoredCount={scoredCount}
             onViewHistory={onViewCellHistory}
             onSelectZone={(zoneId) => onSelectZone(zoneId, "panel")}
           />
@@ -99,16 +107,21 @@ export default function SpatialExplorer({
       <Panel aria-labelledby="ranking-title">
         <SectionTitle
           id="ranking-title"
-          title="Official zone ranking"
-          description="Zone-level rule-based score. Selecting a row updates the map, details and charts."
+          title="Zone ranking"
+          description="Zone priority is the area-weighted mean of its cell priorities. Selecting a row updates the map and details."
           actions={
-            <button type="button" className="button button--secondary button--sm" onClick={onExportRanking} disabled={!priority.length}>
-              <Download size={15} aria-hidden="true" /> Ranking CSV
-            </button>
+            <>
+              <button type="button" className="button button--secondary button--sm" onClick={onExportRanking} disabled={!ranking.length}>
+                <Download size={15} aria-hidden="true" /> Zones CSV
+              </button>
+              <button type="button" className="button button--ghost button--sm" onClick={onExportCells} disabled={!scoredCount}>
+                <Download size={15} aria-hidden="true" /> Cells CSV
+              </button>
+            </>
           }
         />
-        <FactorLegend compact />
-        <PriorityTable records={priority} selectedZoneId={selectedZone?.zone_id} onSelectZone={selectFromTable} />
+        <CriteriaLegend compact weights={weights} />
+        <ZoneRankingTable records={ranking} selectedZoneId={selectedZone?.zone_id} onSelectZone={selectFromTable} />
       </Panel>
     </div>
   );
