@@ -93,9 +93,9 @@ def default_follow_ups(context: ValidatedContext, tool_names: list[str], results
     zone = context.zone_id
     suggestions: list[str] = []
     if "get_zone_rankings" in tool_names:
-        suggestions += ["Why is the top-ranked zone ranked highest?", "How does the priority score work?"]
+        suggestions += ["Why is the top-ranked zone ranked highest?", "How is the priority calculated?"]
     if "get_air_quality_context" in tool_names:
-        suggestions.append("Why can't the shared PM stress change the zone ranking?")
+        suggestions.append("Why doesn't modelled PM2.5 affect the priority?")
     if "get_vegetation_history" in tool_names:
         suggestions.append("Why are Sentinel-2 and Landsat shown separately?")
     if zone and "get_zone_details" not in tool_names:
@@ -104,8 +104,8 @@ def default_follow_ups(context: ValidatedContext, tool_names: list[str], results
         "map": "What does the current map layer represent?",
         "trends": "Which zone lost the most NDVI since 2018?",
         "air-quality": "What is the latest modelled PM2.5 level?",
-        "compare": "Which factor explains the score gap between the compared zones?",
-        "scenario": "How do my scenario results differ from the official ranking?",
+        "compare": "Which criterion explains the priority gap between the compared zones?",
+        "scenario": "How do my scenario weights change the top 40 cells?",
         "insights": "Why aren't these results proof of causation?",
     }
     suggestions.append(page_defaults.get(context.page or "", "Which zone needs the most attention?"))

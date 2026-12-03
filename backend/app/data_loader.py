@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,18 @@ def dataset_status() -> dict[str, Any]:
         for key, name in config.OPTIONAL_FILES.items()
     }
     return {"required": required, "optional": optional, "required_available": all(required.values())}
+
+
+def zone_key(value: Any) -> str | None:
+    """Normalise a zone ID so "Z01", " Z01 " and numeric IDs read as 1, 1.0, "1" or "1.0" join consistently."""
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = str(value).strip()
+    if re.fullmatch(r"[+-]?\d+\.0+", text):
+        text = text.split(".")[0]
+    return text or None
 
 
 def clean_value(value: Any) -> Any:

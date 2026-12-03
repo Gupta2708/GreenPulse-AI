@@ -10,7 +10,7 @@ This is separate from the in-app AI Copilot:
   Claude Desktop, Claude Code, MCP Inspector or any MCP-compatible agent.
 
 No business logic is duplicated: every call goes through ``run_tool`` and therefore through the
-official scoring engine, the cached air-quality service and the spatial services. All tools are
+decision engine (app/engine.py), the cached air-quality service and the spatial services. All tools are
 read-only. Run from ``backend/``::
 
     .venv/Scripts/python.exe -m app.mcp_server        # Windows
@@ -30,16 +30,18 @@ from mcp.server.stdio import stdio_server
 
 from . import config
 from .ai.tools import TOOLS, AnalysisSnapshot, run_tool
-from .scoring import DataValidationError
 
 logger = logging.getLogger("greenpulse.mcp")
 
 SERVER_NAME = "greenpulse-ai"
 INSTRUCTIONS = (
     "Read-only environmental data for the GreenPulse AI campus analysis (TIET, Patiala, India): five analysis "
-    "zones and 447 usable 50 m cells. Official priority scores are zone-level and rule-based (not machine "
-    "learning); a separate experimental offline ML layer is available through the get_ml_* and get_planting_plan tools. PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates, not campus sensor readings and not "
-    "an official AQI. Sentinel-2 and Landsat histories are separate datasets. Scenario results are hypothetical. "
+    "zones and 447 mapped 50 m cells, of which 403 are scored. Priority comes from the AHP-weighted decision engine: "
+    "four criteria per cell (summer heat, vegetation deficit, confirmed NDVI decline, built-up index), zones ranked by "
+    "the area-weighted mean of their cells; get_ml_results gives the model cards and get_planting_plan the optimised "
+    "plans (decision support for ground review). PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates, not campus "
+    "sensor readings and not an official AQI; they do not affect priority. Sentinel-2 and Landsat histories are "
+    "separate datasets. Scenario results are hypothetical. "
     "Every tool result includes its sources under 'evidence'."
 )
 
@@ -47,7 +49,7 @@ INSTRUCTIONS = (
 def _zone_ids() -> list[str]:
     try:
         return sorted(AnalysisSnapshot().zone_names())
-    except (OSError, DataValidationError, ValueError):
+    except (OSError, ValueError, LookupError):
         logger.warning("Zone list unavailable; zone_id arguments are not constrained", exc_info=True)
         return []
 

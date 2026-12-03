@@ -7,7 +7,7 @@ Turns the validated ML/statistics outputs into a decision:
      the Analytic Hierarchy Process (AHP) and a consistency check.
   2. Robustness: Monte Carlo weight perturbation (Dirichlet) -> probability
      that each cell is in the top-K; TOPSIS as an independent ranking method;
-     equal weights as a reference; comparison with the official 5-zone score.
+     equal weights as a reference.
   3. Planting optimiser: mixed-integer linear programme (scipy / HiGHS)
      that chooses how many trees to plant in which cells for a given number
      of trees, subject to per-cell space limits, a minimum site size and a
@@ -271,25 +271,6 @@ def plan_metrics(trees: np.ndarray, df: pd.DataFrame, cool_per_tree: pd.Series, 
     }
 
 
-# ======================================================================= official comparison
-def official_zone_ranking() -> pd.DataFrame | None:
-    try:
-        from app.scoring import build_priority_table
-    except Exception:
-        return None
-    raw = config.RAW_DIR
-    try:
-        table = build_priority_table(
-            pd.read_csv(raw / "thapar_zone_ndvi_green_cover.csv"),
-            pd.read_csv(raw / "thapar_zone_land_cover.csv"),
-            pd.read_csv(raw / "thapar_historical_zone_ndvi_2018_2025.csv"),
-            60.0,
-        )
-    except Exception:
-        return None
-    return table[["zone_id", "zone_name", "priority_score", "rank"]]
-
-
 # ======================================================================= figures
 def _figures(fig_dir: Path, df: pd.DataFrame, curve: pd.DataFrame, trees: np.ndarray, top_k: int) -> None:
     from matplotlib.figure import Figure
@@ -369,17 +350,7 @@ def run_decision(output_dir: Path, figures: bool = True, cfg: dict | None = None
               .reset_index())
     zone["mean_cell_priority"] = zone["w_score"] / zone["area"]
     zone = zone.drop(columns=["w_score", "area"]).sort_values("mean_cell_priority", ascending=False)
-    zone["new_rank"] = range(1, len(zone) + 1)
-    official = official_zone_ranking()
-    comparison = None
-    if official is not None:
-        zone = zone.merge(official.rename(columns={"priority_score": "official_score", "rank": "official_rank"})
-                          [["zone_id", "official_score", "official_rank"]], on="zone_id", how="left")
-        comparison = {
-            "official_order": official.sort_values("rank")["zone_id"].tolist(),
-            "new_order": zone["zone_id"].tolist(),
-            "spearman": float(stats.spearmanr(zone["official_rank"], zone["new_rank"]).statistic),
-        }
+    zone["rank"] = range(1, len(zone) + 1)
 
     # ---------------- planting optimiser
     p = cfg["planting"]
@@ -476,7 +447,6 @@ def run_decision(output_dir: Path, figures: bool = True, cfg: dict | None = None
             "equal_weights_top_k_jaccard": _jaccard(base_top, _top(eq, k)),
         },
         "zones": zone.round(3).to_dict(orient="records"),
-        "official_vs_new_zone_ranking": comparison,
         "planting": {
             "tree_budget": p["tree_budget"],
             "assumptions": {key: p[key] for key in ("min_trees_per_site", "max_zone_share_of_trees",

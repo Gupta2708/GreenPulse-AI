@@ -50,8 +50,7 @@ def main(argv=None) -> int:
         report["M8 decision"] = {
             "ahp_weights": {k: round(v, 3) for k, v in d["ahp"]["weights"].items()},
             "ahp_consistency_ratio": round(d["ahp"]["consistency_ratio"], 4),
-            "zone_order_new": (d.get("official_vs_new_zone_ranking") or {}).get("new_order"),
-            "zone_order_official": (d.get("official_vs_new_zone_ranking") or {}).get("official_order"),
+            "zone_order": [z["zone_id"] for z in d.get("zones", [])],
             "plan": f"{plan['trees']} trees in {plan['sites']} sites",
             "mean_cooling_in_planted_cells_c": round(plan["mean_cooling_in_planted_cells_c"], 3),
             "gain_over_greedy_pct": round(d["planting"]["milp_gain_over_greedy_priority_pct"] or 0, 1),

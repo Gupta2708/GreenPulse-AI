@@ -37,9 +37,7 @@
       "cells": 59,
       "top_k_cells": 13,
       "mean_cell_priority": 50.444,
-      "new_rank": 1,
-      "official_score": 53.51,
-      "official_rank": 3
+      "rank": 1
     },
     {
       "zone_id": "Z05",
@@ -47,9 +45,7 @@
       "cells": 69,
       "top_k_cells": 3,
       "mean_cell_priority": 45.051,
-      "new_rank": 2,
-      "official_score": 61.11,
-      "official_rank": 2
+      "rank": 2
     },
     {
       "zone_id": "Z02",
@@ -57,9 +53,7 @@
       "cells": 82,
       "top_k_cells": 9,
       "mean_cell_priority": 44.196,
-      "new_rank": 3,
-      "official_score": 38.5,
-      "official_rank": 5
+      "rank": 3
     },
     {
       "zone_id": "Z04",
@@ -67,9 +61,7 @@
       "cells": 90,
       "top_k_cells": 11,
       "mean_cell_priority": 40.731,
-      "new_rank": 4,
-      "official_score": 51.73,
-      "official_rank": 4
+      "rank": 4
     },
     {
       "zone_id": "Z01",
@@ -77,28 +69,9 @@
       "cells": 103,
       "top_k_cells": 4,
       "mean_cell_priority": 39.432,
-      "new_rank": 5,
-      "official_score": 63.43,
-      "official_rank": 1
+      "rank": 5
     }
   ],
-  "official_vs_new_zone_ranking": {
-    "official_order": [
-      "Z01",
-      "Z05",
-      "Z03",
-      "Z04",
-      "Z02"
-    ],
-    "new_order": [
-      "Z03",
-      "Z05",
-      "Z02",
-      "Z04",
-      "Z01"
-    ],
-    "spearman": -0.2
-  },
   "planting": {
     "tree_budget": 200,
     "assumptions": {

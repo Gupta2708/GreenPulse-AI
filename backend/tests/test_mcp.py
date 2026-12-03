@@ -38,8 +38,8 @@ def test_tool_discovery_mirrors_the_copilot_registry(data_dirs, provider):
     assert by_name["get_zone_rankings"].description == TOOLS["get_zone_rankings"].description
 
 
-def test_tool_execution_returns_official_data_and_sources(client, data_dirs, provider):
-    official = {row["zone_id"]: row["priority_score"] for row in client.get("/priority").json()}
+def test_tool_execution_returns_engine_data_and_sources(client, data_dirs, provider):
+    official = {row["zone_id"]: row["mean_priority"] for row in client.get("/api/priority/zones").json()["zones"]}
 
     async def scenario():
         async with Client(build_server()) as mcp_client:
@@ -51,12 +51,14 @@ def test_tool_execution_returns_official_data_and_sources(client, data_dirs, pro
     rankings, comparison, history = run(scenario())
     assert rankings.is_error is False
     zones = rankings.structured_content["data"]["zones"]
-    assert {zone["zone_id"]: zone["priority_score"] for zone in zones} == official  # same scoring snapshot as the API
-    assert rankings.structured_content["evidence"][0]["label"] == "Official priority ranking"
+    assert {zone["zone_id"]: zone["mean_priority"] for zone in zones} == official  # same engine results as the API
+    assert rankings.structured_content["evidence"][0]["label"] == "Priority ranking (decision engine)"
     assert json.loads(rankings.content[0].text) == rankings.structured_content
 
     metrics = {metric["metric"]: metric for metric in comparison.structured_content["data"]["metrics"]}
-    assert metrics["priority_score"]["values"] == {"Z01": official["Z01"], "Z05": official["Z05"]}
+    assert metrics["mean_priority"]["values"] == {"Z01": official["Z01"], "Z05": official["Z05"]}
+    gap = comparison.structured_content["data"]["priority_gap_by_criterion"]["Z01 minus Z05"]
+    assert abs(sum(gap["points_by_criterion"].values()) - gap["priority_gap"]) < 0.05
     assert [point["year"] for point in history.structured_content["data"]["ndvi_series"]] == list(range(2018, 2026))
     assert history.structured_content["evidence"][0]["label"] == "Sentinel-2 seasonal composite"
 
@@ -68,11 +70,8 @@ def test_mcp_and_gemini_tools_share_one_implementation(data_dirs, provider):
 
     via_mcp = run(scenario()).structured_content["data"]
     _, via_registry = run_tool("get_zone_details", {"zone_id": "Z03"}, AnalysisSnapshot())
-    # Same PM snapshot (same fetch time); only the per-request freshness label differs (live, then cached).
-    assert via_mcp["shared_pm_stress"]["pm_fetched_at"] == via_registry["shared_pm_stress"]["pm_fetched_at"]
-    for payload in (via_mcp, via_registry):
-        payload["shared_pm_stress"].pop("pm_freshness")
     assert via_mcp == via_registry
+    assert via_mcp["priority"]["rank"] == 1
 
 
 def test_invalid_input_and_unknown_tools_are_tool_errors(data_dirs, provider):
@@ -109,6 +108,6 @@ def test_stdio_server_works_as_a_real_subprocess(tmp_path):
     assert overview.is_error is False
     assert overview.structured_content["data"]["spatial_grid"]["usable_cells"] == 447
     assert overview.structured_content["data"]["analysis_zones"]["count"] == 5
-    assert method.structured_content["data"]["weights"] == {
-        "low_green_cover": 0.35, "ndvi_decline": 0.25, "built_up_pressure": 0.2, "tree_gap": 0.1, "pm_stress": 0.1,
-    }
+    weights = method.structured_content["data"]["ahp"]["weights"]
+    assert set(weights) == {"heat", "vegetation_deficit", "confirmed_decline", "built_up"}
+    assert method.structured_content["data"]["ahp"]["consistency_ratio"] < 0.1

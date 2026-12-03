@@ -13,4 +13,5 @@ class HealthResponse(BaseModel):
     ok: bool
     version: str
     required_datasets_available: bool
+    engine_available: bool
     datasets: dict[str, Any]

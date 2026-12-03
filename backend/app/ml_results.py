@@ -1,8 +1,8 @@
 """Read-only access to the offline ML phase-2 results in backend/data/ml.
 
 The results are produced by `python -m ml run` (backend/ml). This module only reads the
-saved CSV/JSON/PNG files, never trains or re-runs a model, and never changes the official
-rule-based zone score. Everything returned here is labelled as experimental decision support.
+saved CSV/JSON/PNG files and never trains or re-runs a model. It supplies the model cards,
+headline findings and figures; app/engine.py builds the priority, zones and plans on top of it.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _model_name(key: Any) -> str:
     return MODEL_NAMES.get(str(key), str(key or "").replace("_", " "))
 
 
-DISCLAIMER = ("Experimental, offline ML and statistics layer. It does not change the official rule-based zone score. "
+DISCLAIMER = ("Models trained offline on satellite data and validated against baselines. "
               "Planting plans are decision support for ground review, not verified planting suitability.")
 
 _cache: dict[str, Any] = {"key": None, "summary": None, "cells": None}
@@ -137,7 +137,7 @@ def _model_cards(d: dict[str, Any]) -> list[dict[str, Any]]:
                 "declines_expected_by_chance": fs.get("expected_by_chance"),
                 "binomial_p": fs.get("binomial_p"),
             },
-            "baseline": "2018-vs-2025 endpoint difference (current official method)",
+            "baseline": "2018-vs-2025 endpoint difference (simple before/after rule)",
             "verdict": "Endpoint method overstates decline; trends are real at campus level",
             "limitations": "8 annual points per cell; no single cell survives a 403-test FDR correction.",
         })
@@ -264,9 +264,9 @@ def _model_cards(d: dict[str, Any]) -> list[dict[str, Any]]:
                         "robust_top_cells": rob.get("cells_in_top_k_in_at_least_80pct_of_runs"),
                         "gain_over_greedy_pct": _r(plan.get("milp_gain_over_greedy_priority_pct"), 1),
                         "gain_over_random_pct": _r(plan.get("milp_gain_over_random_pct"), 1)},
-            "baseline": "Greedy (highest priority first), random sites, official zone ranking",
+            "baseline": "Greedy (highest priority first), random sites, equal weights, TOPSIS",
             "verdict": "Optimiser beats greedy and random plans; ranking robust to weight changes",
-            "limitations": "AHP weights are a team draft until the mentor's judgements; space per cell uses a fallback rule until land cover exists.",
+            "limitations": "AHP weights are a team draft until the mentor's judgements; space per cell comes from the land-cover classifier and needs ground checks.",
         })
     return cards
 
@@ -314,10 +314,12 @@ def _headline(d: dict[str, Any]) -> list[dict[str, Any]]:
                         "detail": f"Own classifier vs Google Dynamic World on {landcover.get('test')} held-out labelled points (6 classes)",
                         "source": "M5 land-cover classifier"})
     if decision and decision.get("status") == "done":
-        comp = decision.get("official_vs_new_zone_ranking") or {}
-        if comp:
-            out.append({"id": "ranking", "label": "Top zone: official vs new", "value": f"{comp['official_order'][0]} → {comp['new_order'][0]}",
-                        "detail": "Official rule-based #1 vs cell-level, measured-heat ranking #1", "source": "M8 decision engine"})
+        zones = decision.get("zones") or []
+        if zones:
+            top = zones[0]
+            out.append({"id": "ranking", "label": "Top priority zone", "value": f"{top.get('zone_id')} · {top.get('zone_name')}",
+                        "detail": f"Area-weighted mean cell priority {top.get('mean_cell_priority')}; {top.get('top_k_cells')} of its cells in the campus top 40",
+                        "source": "M8 decision engine"})
         plan = (decision.get("planting") or {}).get("optimised_plan") or {}
         if plan:
             out.append({"id": "plan", "label": "Optimised planting plan",
@@ -368,7 +370,6 @@ def ml_summary() -> dict[str, Any]:
             "ahp": decision.get("ahp", {}),
             "robustness": decision.get("robustness", {}),
             "zones": decision.get("zones", []),
-            "official_vs_new": decision.get("official_vs_new_zone_ranking"),
         },
         "planting": {
             "default_tree_budget": planting.get("tree_budget"),

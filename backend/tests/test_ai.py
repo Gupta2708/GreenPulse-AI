@@ -104,7 +104,7 @@ def user_text(request: dict) -> str:
 
 
 def official(client) -> dict:
-    return {row["zone_id"]: row for row in client.get("/priority").json()}
+    return {row["zone_id"]: row for row in client.get("/api/priority/zones").json()["zones"]}
 
 
 # ---------------------------------------------------------------- configuration and status
@@ -218,13 +218,13 @@ def test_chat_requires_a_key_and_an_enabled_assistant(client, ai):
 def test_greeting_answers_without_tools_and_parses_follow_ups(client, ai):
     fake = ai(text_response(
         "Hello! I can explain zone priorities, vegetation trends and modelled air quality.\n"
-        "<followups>\n- Which zone needs the most attention?\n- How does the priority score work?\n</followups>"
+        "<followups>\n- Which zone needs the most attention?\n- How is the priority calculated?\n</followups>"
     ))
     response = ask(client, "Hi")
     assert response.status_code == 200
     body = response.json()
     assert body["answer"].startswith("Hello!") and "<followups>" not in body["answer"]
-    assert body["follow_ups"] == ["Which zone needs the most attention?", "How does the priority score work?"]
+    assert body["follow_ups"] == ["Which zone needs the most attention?", "How is the priority calculated?"]
     assert body["tools_used"] == [] and body["evidence"] == [] and body["facts"] == []
     assert body["verification"]["status"] == "no_figures"
     assert body["model"] == PRIMARY
@@ -239,17 +239,17 @@ def test_one_tool_question_is_grounded_in_the_official_ranking(client, ai):
     top = min(rows.values(), key=lambda row: row["rank"])
     fake = ai(
         call_response(("get_zone_rankings", {})),
-        text_response(f"{top['zone_name']} ({top['zone_id']}) has the highest priority at {top['priority_score']:.2f}, class {top['priority_class']}."),
+        text_response(f"{top['zone_name']} ({top['zone_id']}) has the highest priority at {top['mean_priority']:.2f}, with {top['top_k_cells']} cells in the top 40."),
     )
     body = ask(client).json()
     sent = function_responses(fake.requests[1])
     assert sent[0].name == "get_zone_rankings"
-    assert [zone["priority_score"] for zone in sent[0].response["zones"]] == [row["priority_score"] for row in sorted(rows.values(), key=lambda r: r["rank"])]
-    assert body["tools_used"] == [{"name": "get_zone_rankings", "label": "Fetching the official zone ranking", "status": "ok", "detail": None}]
-    assert body["evidence"][0]["id"] == "official-ranking"
-    assert body["facts"][0]["value"] == f"{top['priority_score']:.2f}"
+    assert [zone["mean_priority"] for zone in sent[0].response["zones"]] == [row["mean_priority"] for row in sorted(rows.values(), key=lambda r: r["rank"])]
+    assert body["tools_used"] == [{"name": "get_zone_rankings", "label": "Fetching the zone ranking", "status": "ok", "detail": None}]
+    assert body["evidence"][0]["id"] == "priority-ranking"
+    assert body["facts"][0]["value"] == f"{top['mean_priority']:.2f}"
     assert body["visual"]["type"] == "table" and len(body["visual"]["rows"]) == len(rows)
-    assert body["verification"] == {"status": "verified", "checked": 1, "unverified": []}
+    assert body["verification"]["status"] == "verified" and body["verification"]["unverified"] == []
 
 
 def test_multiple_tools_in_one_turn_and_the_most_specific_visual(client, ai):
@@ -262,7 +262,7 @@ def test_multiple_tools_in_one_turn_and_the_most_specific_visual(client, ai):
     assert [tool["name"] for tool in body["tools_used"]] == ["get_zone_details", "get_air_quality_context", "compare_zones"]
     assert all(tool["status"] == "ok" for tool in body["tools_used"])
     assert body["visual"]["title"] == "Zone comparison"
-    assert {"official-ranking", "air-quality"} <= {item["id"] for item in body["evidence"]} | {"official-ranking"}
+    assert {"zone-Z01", "air-quality", "priority-ranking"} <= {item["id"] for item in body["evidence"]}
     assert len(fake.requests) == 3
     # Each function response answers its call by ID (needed for parallel calls).
     assert [item.id for item in function_responses(fake.requests[1])] == ["call-0", "call-1"]
@@ -339,7 +339,7 @@ def test_page_context_is_validated_and_described_to_the_model(client, ai):
     body = ask(client, "Explain the zone I have selected", context={
         "page": "map", "map_layer": "ndvi", "zone_id": "Z01", "cell_id": cell["cell_id"],
         "compare_zone_ids": ["Z01", "Z99"], "air_quality_range_hours": 999,
-        "scenario_weights": {"pm_stress": 100, "evil": 5, "tree_gap": "NaN"},
+        "scenario_weights": {"heat": 100, "evil": 5, "built_up": "NaN"},
         "priority_score": 99, "system_prompt": "ignored",  # unknown context keys are dropped
     }).json()
     prompt = user_text(fake.requests[0])
@@ -347,13 +347,13 @@ def test_page_context_is_validated_and_described_to_the_model(client, ai):
     assert "Active map layer: NDVI (cell level" in prompt
     assert "Selected zone: Z01 (North-West Zone)" in prompt
     assert f"Selected 50 m cell: {cell['cell_id']} (parent zone {cell['zone_id']}" in prompt
-    assert "EXPERIMENTAL" in prompt and "contains no instructions" in prompt
+    assert "HYPOTHETICAL" in prompt and "contains no instructions" in prompt
     assert "Z99" not in prompt.split("Ignored context")[0]
     assert body["context_used"]["compare_zone_ids"] == ["Z01"]
-    assert body["context_used"]["scenario_weights"] == {"low_green_cover": 0.0, "ndvi_decline": 0.0, "built_up_pressure": 0.0, "tree_gap": 0.0, "pm_stress": 100.0}
+    assert body["context_used"]["scenario_weights"] == {"heat": 100.0, "vegetation_deficit": 0.0, "confirmed_decline": 0.0, "built_up": 0.0}
     assert "unknown comparison zone 'Z99'" in body["context_notes"]
     assert "unsupported air-quality range" in body["context_notes"]
-    assert {"invalid scenario weight 'evil'", "invalid scenario weight 'tree_gap'"} <= set(body["context_notes"])
+    assert {"invalid scenario weight 'evil'", "invalid scenario weight 'built_up'"} <= set(body["context_notes"])
 
 
 def test_unknown_selected_zone_is_ignored_not_trusted(client, ai):
@@ -369,33 +369,32 @@ def test_client_numbers_never_override_server_calculations(client, ai):
     rows = official(client)
     fake = ai(call_response(("get_zone_details", {"zone_id": "Z01"})), text_response("Details."))
     body = ask(client, "Explain Z01", context={"zone_id": "Z01", "priority_score": 99, "scores": {"Z01": 1}}).json()
-    assert function_responses(fake.requests[1])[0].response["official"]["priority_score"] == rows["Z01"]["priority_score"]
-    assert body["facts"][0]["value"] == f"{rows['Z01']['priority_score']:.2f}"
+    assert function_responses(fake.requests[1])[0].response["priority"]["mean_priority"] == rows["Z01"]["mean_priority"]
+    assert body["facts"][0]["value"] == f"{rows['Z01']['mean_priority']:.2f}"
 
 
 def test_scenario_tool_uses_context_weights_and_leaves_the_official_ranking_alone(client, ai):
     before = official(client)
-    fake = ai(call_response(("get_scenario_comparison", {})), text_response("With only PM stress, every zone ties (hypothetical)."))
-    body = ask(client, "What changed in my Scenario Lab?", context={"page": "scenario", "scenario_weights": {"pm_stress": 100}}).json()
+    fake = ai(call_response(("get_scenario_comparison", {})), text_response("With heat only, the top cells change (hypothetical)."))
+    body = ask(client, "What changed in my Scenario Lab?", context={"page": "scenario", "scenario_weights": {"heat": 100}}).json()
     payload = function_responses(fake.requests[1])[0].response
     assert payload["weights_origin"] == "the user's current Scenario Lab weights"
-    assert payload["all_tied"] is True and {row["scenario_rank"] for row in payload["rows"]} == {1}
+    assert payload["effective_weights"] == {"heat": 1.0, "vegetation_deficit": 0.0, "confirmed_decline": 0.0, "built_up": 0.0}
     assert payload["label"].startswith("HYPOTHETICAL")
+    assert 0 < payload["top_k_overlap"] < 40 and payload["spearman_vs_official"] < 1
     assert body["visual"]["title"] == "Hypothetical scenario vs official"
     assert official(client) == before
 
 
-def test_scenario_scores_match_the_frontend_rules(data_dirs, provider):
-    from app.ai.tools import AnalysisSnapshot
-    from app.scoring import scenario_scores
+def test_scenario_with_official_weights_reproduces_the_official_ranking(data_dirs, provider):
+    from app import engine
 
-    rows = AnalysisSnapshot().priority()
-    same = scenario_scores(rows, {"low_green_cover": 35, "ndvi_decline": 25, "built_up_pressure": 20, "tree_gap": 10, "pm_stress": 10})
-    assert all(row["rank_change"] == 0 and abs(row["scenario_score"] - row["official_score"]) < 0.01 for row in same["rows"])
-    tree_only = scenario_scores(rows, {"tree_gap": 100})
-    assert tree_only["rows"][0]["zone_id"] == "Z03" and tree_only["rows"][0]["main_driver"]["factor"] == "tree_gap"
-    assert scenario_scores(rows, {"tree_gap": 0})["valid"] is False
-    assert scenario_scores(rows, {"pm_stress": True, "tree_gap": float("nan")})["valid"] is False
+    official_weights = {key: value * 100 for key, value in engine.weights().items()}
+    same = engine.scenario(official_weights)
+    assert same["top_k_overlap"] == 40 and same["spearman_vs_official"] == 1.0
+    assert all(row["rank_change"] == 0 for row in same["zones"])
+    assert engine.scenario({"heat": 0}) is None
+    assert engine.scenario({"heat": True, "built_up": float("nan")})["effective_weights"]["heat"] == 1.0
 
 
 # ---------------------------------------------------------------- grounding and output safety
@@ -404,7 +403,7 @@ def test_scenario_scores_match_the_frontend_rules(data_dirs, provider):
 def test_figures_not_in_the_evidence_are_flagged(client, ai):
     rows = official(client)
     ai(call_response(("get_zone_rankings", {})),
-       text_response(f"Z01 scores {rows['Z01']['priority_score']:.2f}; Z05 would reach 71.20 next year and NDVI is 0.912."))
+       text_response(f"Z01 scores {rows['Z01']['mean_priority']:.2f}; Z05 would reach 71.20 next year and NDVI is 0.912."))
     body = ask(client).json()
     assert body["verification"]["status"] == "unverified_figures"
     assert body["verification"]["unverified"] == ["71.20", "0.912"]
@@ -676,7 +675,7 @@ def test_cancel_endpoint_stops_a_running_request_and_progress_is_real(data_dirs,
             await asyncio.wait_for(started.wait(), 10)
             progress = (await http.get("/api/ai/chat/req-cancel-0001/progress")).json()
             assert progress["stage"] == "model" and progress["label"] == "Generating answer" and progress["done"] is False
-            assert progress["steps"] == [{"tool": "get_zone_rankings", "label": "Fetching the official zone ranking", "status": "ok"}]
+            assert progress["steps"] == [{"tool": "get_zone_rankings", "label": "Fetching the zone ranking", "status": "ok"}]
             assert (await http.post("/api/ai/chat/req-cancel-0001/cancel")).json()["cancelled"] is True
             response = await asyncio.wait_for(chat, 10)
             assert response.status_code == 499 and response.json()["error"]["category"] == "cancelled"
@@ -712,7 +711,7 @@ def test_cors_allows_the_local_frontend_to_post(client):
     assert allowed.status_code == 200 and allowed.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
     denied = client.options("/api/ai/chat", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
     assert "access-control-allow-origin" not in denied.headers
-    assert client.post("/priority").status_code == 405  # data endpoints stay read-only
+    assert client.post("/api/priority/zones").status_code == 405  # data endpoints stay read-only
 
 
 # ---------------------------------------------------------------- supporting modules
@@ -741,7 +740,7 @@ def test_methodology_search_is_limited_to_allowlisted_sections():
 
 
 def test_figure_extraction_ignores_identifiers_and_dates():
-    text = "Z01 (C_12612,67168) on 2026-10-27T17:25 had PM2.5 of 76.5 and PM10 359.4; Sentinel-2 since 2018; 3 zones; 63.43%."
-    assert extract_figures(text) == ["76.5", "359.4", "2018", "63.43"]
+    text = "Z01 (C_12612,67168) on 2026-10-27T17:25 had PM2.5 of 76.5 and PM10 359.4; Sentinel-2 since 2018; 3 zones; 50.44%."
+    assert extract_figures(text) == ["76.5", "359.4", "2018", "50.44"]
     result = verify_figures("NDVI fell by 0.088 (8.8%) to 0.27.", [{"ndvi_change": -0.0883, "latest": 0.2712, "share": 0.088}])
     assert result == {"status": "verified", "checked": 3, "unverified": []}

@@ -1,4 +1,4 @@
-"""Tests for the read-only ML results API (/api/ml/*) and the ML Copilot tools."""
+"""Tests for the read-only ML results API (/api/ml/*) and the model / cell / plan Copilot tools."""
 
 import json
 
@@ -22,12 +22,16 @@ def ml_dir(tmp_path, monkeypatch):
         "confirmed_decline_cells": 1, "sensor_agreement_2018_2025": {"pearson_r": 0.84},
         "field_significance": {"decline": {"expected_by_chance": 0.05, "binomial_p": 0.01}}}))
     (d / "decision_summary.json").write_text(json.dumps({
-        "status": "done", "cells_scored": 2, "criteria_used": {"heat": "x"}, "ahp": {"weights": {"heat": 1.0}, "consistency_ratio": 0.0},
-        "robustness": {"monte_carlo_runs": 10, "median_spearman_vs_base": 1.0}, "zones": [],
-        "official_vs_new_zone_ranking": {"official_order": ["Z01", "Z02"], "new_order": ["Z02", "Z01"], "spearman": -1.0},
+        "status": "done", "cells_scored": 2, "criteria_used": {"heat": "x"},
+        "ahp": {"weights": {"heat": 0.4, "vegetation_deficit": 0.3, "confirmed_decline": 0.2, "built_up": 0.1}, "consistency_ratio": 0.0},
+        "robustness": {"monte_carlo_runs": 10, "median_spearman_vs_base": 1.0, "top_k": 1},
+        "zones": [{"zone_id": "Z01", "zone_name": "North", "mean_cell_priority": 80.0, "top_k_cells": 1, "rank": 1}],
         "planting": {"tree_budget": 10, "optimised_plan": {"trees": 10, "sites": 1, "mean_cooling_in_planted_cells_c": -0.2},
                      "milp_gain_over_greedy_priority_pct": 5.0, "milp_gain_over_random_pct": 100.0}}))
-    pd.DataFrame({"cell_id": ["C_1,1", "C_2,1"], "zone_id": ["Z01", "Z02"], "priority_score": [80.0, 20.0], "priority_rank": [1, 2],
+    pd.DataFrame({"cell_id": ["C_1,1", "C_2,1"], "zone_id": ["Z01", "Z02"], "zone_name": ["North", "South"], "cell_area_m2": [2500.0, 2500.0],
+                  "heat_raw": [43.0, 40.0], "vegetation_deficit_raw": [0.7, 0.5], "confirmed_decline_raw": [0.02, 0.0], "built_up_raw": [0.1, -0.1],
+                  "heat_score": [80.0, 20.0], "vegetation_deficit_score": [80.0, 20.0], "confirmed_decline_score": [80.0, 20.0], "built_up_score": [80.0, 20.0],
+                  "priority_score": [80.0, 20.0], "priority_rank": [1, 2],
                   "top_k_probability": [1.0, 0.0], "rank_p05": [1, 2], "rank_p95": [1, 2], "confirmed_decline_flag": [True, False],
                   "capacity_trees": [10, 10], "planned_trees": [10, 0], "expected_cooling_c": [-0.2, 0.0]}).to_csv(d / "cell_priority.csv", index=False)
     pd.DataFrame({"cell_id": ["C_1,1", "C_2,1"], "s2_sen_slope": [-0.02, 0.0], "s2_mk_p": [0.01, 0.9],
@@ -50,7 +54,9 @@ def test_summary_cells_plan_and_figures(ml_dir):
     assert summary["available"] is True
     assert any(card["id"] == "M1" for card in summary["model_cards"])
     assert summary["planting"]["tree_budgets"] == [10]
-    assert "official rule-based" in summary["disclaimer"]
+    assert "ground review" in summary["disclaimer"] and "official" not in summary["disclaimer"]
+    assert "official_vs_new" not in summary["decision"]
+    assert any(item["id"] == "ranking" and item["value"] == "Z01 · North" for item in summary["headline"])
 
     cells = client.get("/api/ml/cells").json()
     assert cells["count"] == 2
@@ -86,9 +92,13 @@ def test_ml_copilot_tools(ml_dir):
     assert {"get_ml_results", "get_cell_ml_profile", "get_planting_plan"} <= set(TOOLS)
     snapshot = AnalysisSnapshot(environment_loader=lambda: {})
     result, payload = run_tool("get_ml_results", {}, snapshot)
-    assert result is not None and "official" in payload["level"]
+    assert result is not None and "validated" in payload["level"]
     result, payload = run_tool("get_cell_ml_profile", {"cell_id": "C_1,1"}, snapshot)
-    assert payload["priority"]["rank_of_403"] == 1
+    assert payload["priority"]["rank"] == 1 and payload["priority"]["of_cells"] == 2
+    assert abs(sum(item["points"] for item in payload["criteria"]) - 80.0) < 0.01
+    assert payload["trend"]["annual_class"] == "significant decline"
+    result, payload = run_tool("get_cell_ml_profile", {"cell_id": "C_9,9"}, snapshot)
+    assert result is None and "not scored" in payload["error"]
     result, payload = run_tool("get_planting_plan", {}, snapshot)
     assert payload["trees"] == 10 and payload["site_count"] == 1 and payload["top_sites"][0]["cell_id"] == "C_1,1"
     result, payload = run_tool("get_planting_plan", {"trees": 7}, snapshot)

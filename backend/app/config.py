@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 PROJECT_NAME = "GreenPulse AI"
-API_VERSION = "0.2.0"
+API_VERSION = "0.3.0"
 BASE_DIR = Path(__file__).resolve().parents[1]
 RAW_DATA_DIR = BASE_DIR / "data" / "raw"
 PROCESSED_DATA_DIR = BASE_DIR / "data" / "processed"
@@ -22,30 +22,9 @@ OPEN_METEO_CONNECT_TIMEOUT_SECONDS = 5
 OPEN_METEO_READ_TIMEOUT_SECONDS = 12
 OPEN_METEO_MAX_RANGE_DAYS = 31
 AIR_QUALITY_LABEL = "Modelled air-quality estimates near TIET campus, not readings from campus sensors."
-
-# --- Official MVP scoring methodology (documented in docs/GREENPULSE_PROJECT_CONTEXT.md) ---
-# Changing any of these values changes the official ranking; the Scenario Lab in
-# the frontend explores alternative weights without touching these.
-SCORING_WEIGHTS = {
-    "low_green_cover": 0.35,
-    "ndvi_decline": 0.25,
-    "built_up_pressure": 0.20,
-    "tree_gap": 0.10,
-    "pm_stress": 0.10,
-}
-NDVI_DECLINE_FULL_SCALE = 0.10
-PM25_FULL_SCALE = 60.0
-PM10_FULL_SCALE = 100.0
-PM25_STRESS_WEIGHT = 0.6
-PM10_STRESS_WEIGHT = 0.4
+# The 24-hour mean shown on the Air Quality page uses the latest 24 complete hourly records.
 PM_AVERAGING_RECORDS = 24
-DEFAULT_AQI_STRESS_SCORE = 60.0
-# Upper bounds (inclusive) of each class; scores above the last bound are Urgent.
-PRIORITY_CLASS_BOUNDS = [(30.0, "Low"), (50.0, "Moderate"), (70.0, "High")]
-PRIORITY_CLASS_TOP = "Urgent"
-PRIORITY_CLASS_UNAVAILABLE = "Unavailable"
-# Percentages are accepted when they are within this tolerance of 0-100.
-PERCENT_TOLERANCE = 1e-6
+
 
 # Local development origins only. Override with a comma-separated list when
 # serving the frontend from another local port.
@@ -99,15 +78,14 @@ OPTIONAL_FILE_ALIASES = {
     "openaq": ["openaq_location_5544_measurements.csv"],
 }
 
-PROCESSED_PRIORITY_FILE = PROCESSED_DATA_DIR / "zone_environmental_priority.csv"
 PROCESSED_OPEN_METEO_FILE = PROCESSED_DATA_DIR / "open_meteo_recent_hourly.csv"
 PROCESSED_OPEN_METEO_CACHE_FILE = PROCESSED_DATA_DIR / "open_meteo_last_good.json"
 PROCESSED_DASHBOARD_FILE = PROCESSED_DATA_DIR / "dashboard_summary.json"
 
 DASHBOARD_NOTES = [
-    "NDVI and land-cover data were generated from Google Earth Engine.",
-    "The campus analysis includes five zones and 447 usable 50 m spatial cells.",
-    "Dynamic World land-cover outputs are supporting indicators, not building-level ground truth.",
-    "Open-Meteo PM2.5 / PM10 values are modelled estimates near the campus coordinates, not direct campus sensor readings.",
-    "ML, ESP32 sensing, drone validation, and plant species recommendation are future-scope modules.",
+    "NDVI, land-cover and land surface temperature data were generated from Google Earth Engine.",
+    "Priority comes from the AHP-weighted decision engine: 403 scored 50 m cells (fragments under 1,000 m² are excluded), zones ranked by the area-weighted mean of their cells.",
+    "Planting plans are decision support for ground review; expected cooling is an association from satellite data.",
+    "Open-Meteo PM2.5 / PM10 values are modelled regional estimates near the campus coordinates, not campus sensor readings. They do not affect priority.",
+    "ESP32 sensing, drone validation and plant species recommendation are future-scope modules.",
 ]
