@@ -152,11 +152,14 @@ export default function CampusMap({
   opacity = 0.75,
   onSelectZone,
   onSelectCell,
+  layerConfigs = null,
 }) {
   const { resolvedTheme } = useTheme();
   const { reducedMotion, preferences } = usePreferences();
   const [resetSignal, setResetSignal] = useState(0);
-  const config = LAYER_CONFIGS[activeLayer] || LAYER_CONFIGS.priority;
+  // The app passes the layer set with the pipeline's cluster names; the static set is the fallback.
+  const configs = layerConfigs || LAYER_CONFIGS;
+  const config = configs[activeLayer] || configs.priority;
   const isZone = config.source === "zone";
 
   const zones = useMemo(() => (zoneGeojson ? validFeatureCollection(zoneGeojson) : null), [zoneGeojson]);
@@ -180,7 +183,7 @@ export default function CampusMap({
   const getStyle = (feature) => {
     const properties = feature?.properties || {};
     const id = featureId(feature);
-    const value = isZone ? priorityByZone.get(String(properties.zone_id))?.priority_class : properties[config.field];
+    const value = isZone ? priorityByZone.get(String(properties.zone_id))?.[config.field] : properties[config.field];
     const selected = selectedId !== null && selectedId !== undefined && id === String(selectedId);
     return {
       color: selected ? strokes.selected : isZone ? strokes.zone : strokes.cell,
@@ -197,15 +200,17 @@ export default function CampusMap({
       const zone = priorityByZone.get(String(properties.zone_id));
       const name = zone?.zone_name || properties.zone_name || `Zone ${properties.zone_id ?? ""}`;
       return tooltipNode(name, [
-        `Priority: ${zone?.priority_class || "Unavailable"}`,
-        `Score: ${formatNumber(zone?.priority_score, 2)} / 100`,
-        "Click for the score breakdown",
+        `Zone priority: ${formatNumber(zone?.mean_priority, 2)} / 100`,
+        `Rank ${zone?.rank ?? "—"} · ${zone?.top_k_cells ?? "—"} cells in the top 40`,
+        "Click for the criteria breakdown",
       ]);
     }
-    return tooltipNode(`${properties.cell_id ?? "Cell"} · ${properties.zone_name ?? ""}`, [
-      `${config.label}: ${formatLayerValue(config, properties[config.field])}`,
-      "50 m cell indicator (not a priority score)",
-    ]);
+    const lines = [`${config.label}: ${formatLayerValue(config, properties[config.field])}`];
+    if (config.id !== "priority") {
+      lines.push(properties.scored ? `Cell priority: ${formatNumber(properties.priority_score, 1)} (rank ${properties.priority_rank ?? "—"})` : "Not scored (fragment under 1,000 m²)");
+    }
+    lines.push(config.tooltipNote || "50 m cell indicator");
+    return tooltipNode(`${properties.cell_id ?? "Cell"} · ${properties.zone_name ?? ""}`, lines);
   };
 
   const onSelect = (feature) => {
@@ -215,10 +220,10 @@ export default function CampusMap({
   };
 
   let fallback = null;
-  if (isZone && zonesStatus === "error") fallback = "Zone map file not found. The priority table, cell layers and charts are still available.";
-  else if (isZone && zonesStatus === "ready" && !zones?.features?.length) fallback = "The zone map file has no valid polygons. The priority table, cell layers and charts are still available.";
-  else if (!isZone && cellsStatus === "error") fallback = "50 m cell polygons could not be loaded. The zone priority layer remains available.";
-  else if (!isZone && cellsStatus === "ready" && !cells?.features?.length) fallback = "The optional 50 m cell dataset is not available.";
+  if (isZone && zonesStatus === "error") fallback = "Zone map file not found. The ranking table, cell layers and charts are still available.";
+  else if (isZone && zonesStatus === "ready" && !zones?.features?.length) fallback = "The zone map file has no valid polygons. The ranking table, cell layers and charts are still available.";
+  else if (!isZone && cellsStatus === "error") fallback = "50 m cell polygons could not be loaded. The zone priority layer and ranking table remain available.";
+  else if (!isZone && cellsStatus === "ready" && !cells?.features?.length) fallback = "The 50 m cell dataset is not available.";
   const loading = !fallback && !data?.features?.length;
 
   return (
@@ -238,7 +243,7 @@ export default function CampusMap({
             getTooltip={getTooltip}
             onSelect={onSelect}
             selectedId={selectedId}
-            styleKey={`${config.id}|${selectedId}|${opacity}|${resolvedTheme}|${priorityByZone.size}|${[...priorityByZone.values()].map((zone) => zone.priority_class).join()}`}
+            styleKey={`${config.id}|${selectedId}|${opacity}|${resolvedTheme}|${priorityByZone.size}|${[...priorityByZone.values()].map((zone) => zone.mean_priority).join()}`}
           />
         )}
         {!isZone && zones?.features?.length > 0 && <ZoneOutlines data={zones} selectedZoneId={selectedZoneId} theme={resolvedTheme} />}

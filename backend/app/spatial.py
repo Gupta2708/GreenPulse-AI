@@ -130,7 +130,7 @@ def cell_feature_collection() -> dict[str, Any]:
         "skipped_invalid_geometry": invalid,
         "available": bool(features),
         "level": "cell",
-        "note": "50 m cells carry environmental indicators only; the official priority score is calculated per zone.",
+        "note": "50 m cell indicators from Google Earth Engine; /api/spatial/cells adds each scored cell's decision-engine priority.",
         "geojson": {"type": "FeatureCollection", "features": features},
     }
     _feature_cache.update(key=key, payload=payload)

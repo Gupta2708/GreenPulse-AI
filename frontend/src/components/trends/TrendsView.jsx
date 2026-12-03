@@ -13,7 +13,7 @@ const SOURCE_NOTES = {
   landsat: "Landsat annual composites at coarser resolution. Secondary long-term context — a different sensor and compositing period, so values are not directly comparable with Sentinel-2.",
 };
 
-export default function TrendsView({ zoneHistory, landsat, cells, priority, selectedZoneId, selectedCellId, initialUnit, onSelectZone, onSelectCell }) {
+export default function TrendsView({ zoneHistory, landsat, cells, ranking, selectedZoneId, selectedCellId, initialUnit, onSelectZone, onSelectCell }) {
   const zoneSelectId = useId();
   const cellSelectId = useId();
   const [dataset, setDataset] = useState("sentinel");
@@ -26,10 +26,10 @@ export default function TrendsView({ zoneHistory, landsat, cells, priority, sele
 
   const zones = useMemo(() => {
     const names = new Map();
-    for (const record of priority) names.set(String(record.zone_id), zoneLabel(record));
+    for (const record of ranking) names.set(String(record.zone_id), zoneLabel(record));
     for (const record of zoneHistory) if (!names.has(String(record.zone_id))) names.set(String(record.zone_id), record.zone_name || record.zone_id);
     return [...names.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [priority, zoneHistory]);
+  }, [ranking, zoneHistory]);
 
   const sentinelSeason = useMemo(() => [...new Set(zoneHistory.map((record) => record.season).filter(Boolean))].join(", "), [zoneHistory]);
   const zoneId = selectedZoneId || zones[0]?.[0] || "";

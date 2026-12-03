@@ -1,0 +1,21 @@
+{
+  "features_used": [
+    "ndvi_mean_2018_2025",
+    "s2_sen_slope",
+    "ndvi_residual_std",
+    "landsat_sen_slope"
+  ],
+  "cells_scored": 403,
+  "contamination": 0.05,
+  "flagged": 21,
+  "shortlist_size": 20,
+  "shortlist_seed_stability_jaccard_mean": 0.934,
+  "shortlist_by_zone": {
+    "Z01": 11,
+    "Z05": 3,
+    "Z04": 2,
+    "Z03": 2,
+    "Z02": 2
+  },
+  "note": "Anomalies are a field-review shortlist, not confirmed environmental problems."
+}

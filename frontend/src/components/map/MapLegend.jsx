@@ -17,7 +17,7 @@ export default function MapLegend({ config }) {
   return (
     <aside className={`map-legend${open ? " is-open" : ""}`} aria-label={`${config.label} legend`}>
       <button type="button" className="map-legend__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <strong>{config.label}{config.unit ? ` (${config.unit})` : ""}</strong>
+        <strong>{config.label}{config.legendUnit ?? (config.unit ? ` (${config.unit.trim()})` : "")}</strong>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       {open && (

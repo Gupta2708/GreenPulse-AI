@@ -12,11 +12,10 @@ from typing import Any, Iterable
 
 from .. import config
 
-# Constants stated in the system prompt and the official method.
+# Constants stated in the system prompt and the method: grid sizes, cell counts, thresholds and years.
 METHOD_CONSTANTS = [
-    *config.SCORING_WEIGHTS.values(), *(weight * 100 for weight in config.SCORING_WEIGHTS.values()),
-    30, 50, 70, 100, 60, 0.6, 0.4, 0.10, 0.05, 0.01, 24, 168, 447, 50, 10, 2014, 2018, 2025,
-    config.PM25_FULL_SCALE, config.PM10_FULL_SCALE, config.DEFAULT_AQI_STRESS_SCORE,
+    100, 0.10, 0.05, 0.01, 24, 168, 447, 403, 40, 50, 1000, 2000, 10, 0.4, 2014, 2018, 2019, 2023, 2024, 2025,
+    config.PM_AVERAGING_RECORDS,
 ]
 SMALL_INTEGER_LIMIT = 12
 

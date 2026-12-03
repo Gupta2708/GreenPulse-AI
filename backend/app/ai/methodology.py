@@ -17,7 +17,7 @@ REPO_ROOT = config.BASE_DIR.parent
 # and numbering. Sections of GREENPULSE_PROJECT_CONTEXT.md that are out of date (fixed date
 # ranges, older class wording, developer instructions) are deliberately not listed.
 METHODOLOGY_SOURCES: list[tuple[str, tuple[str, ...]]] = [
-    ("README.md", ("Overview", "Priority scoring", "Datasets", "Limitations", "Roadmap")),
+    ("README.md", ("Overview", "Method", "Datasets", "Limitations", "Roadmap")),
     ("docs/PROJECT_CONTEXT.md", ("Study Area", "Datasets", "Main Technical Decision", "MVP Boundaries", "Demo Story")),
     (
         "docs/GREENPULSE_PROJECT_CONTEXT.md",
@@ -30,8 +30,36 @@ MAX_RESULTS = 3
 # Mirrors frontend/src/components/map/layerConfig.js (a test keeps the IDs and descriptions in sync).
 LAYER_INFO: dict[str, dict[str, str]] = {
     "priority": {
-        "label": "Priority", "level": "zone", "source": "Official rule-based score",
-        "description": "Official zone-level priority class (rule-based score).",
+        "label": "Cell priority", "level": "cell", "source": "Decision engine (AHP)",
+        "description": "AHP-weighted priority (0–100) of each 50 m cell from summer heat, vegetation deficit, confirmed NDVI decline and built-up index.",
+    },
+    "zone_priority": {
+        "label": "Zone priority", "level": "zone", "source": "Decision engine (AHP)",
+        "description": "Area-weighted mean of the cell priorities in each zone (0–100).",
+    },
+    "robustness": {
+        "label": "Robustness", "level": "cell", "source": "Monte Carlo weight test",
+        "description": "Share of 2,000 random weight draws in which the cell stays in the top 40. High = a safe choice whatever the exact weights.",
+    },
+    "plan": {
+        "label": "Planting plan", "level": "cell", "source": "Planting optimiser",
+        "description": "Trees allocated by the optimiser for the selected number of trees. Decision support for ground review, not verified planting sites.",
+    },
+    "heat": {
+        "label": "Summer heat", "level": "cell", "source": "Landsat land surface temperature",
+        "description": "Mean April–June land surface temperature 2014–2025 (Landsat 8/9 thermal; 100 m native, so smoothed at 50 m).",
+    },
+    "trend": {
+        "label": "Real trend", "level": "cell", "source": "Mann-Kendall trend test",
+        "description": "Mann-Kendall test on 8 Oct–Dec Sentinel-2 composites (2018–2025): only statistically significant trends are coloured.",
+    },
+    "cluster": {
+        "label": "Clusters", "level": "cell", "source": "K-Means clustering",
+        "description": "K-Means clusters of NDVI level, trend and year-to-year volatility. Data-driven zones, independent of the five drawn zones.",
+    },
+    "anomaly": {
+        "label": "Anomalies", "level": "cell", "source": "Isolation Forest",
+        "description": "Isolation Forest anomaly score. Higher = more unusual vegetation history; a shortlist for imagery or field review.",
     },
     "ndvi": {
         "label": "NDVI", "level": "cell", "source": "Sentinel-2 · current composite",
@@ -75,6 +103,7 @@ PAGE_LABELS: dict[str, str] = {
     "air-quality": "Air Quality",
     "compare": "Zone Comparison",
     "scenario": "Scenario Lab",
+    "models": "Models & validation",
     "insights": "Insights & Methodology",
     "report": "Printable report",
 }
@@ -87,12 +116,14 @@ STOPWORDS = {
 SYNONYMS = {
     "pm": ["pm2.5", "pm10", "air", "open-meteo"],
     "air": ["pm2.5", "pm10", "open-meteo"],
-    "aqi": ["pm", "air", "stress"],
+    "aqi": ["pm", "air"],
     "ndbi": ["built-up", "built"],
     "ndwi": ["water", "moisture"],
     "ndvi": ["vegetation", "sentinel-2"],
-    "score": ["priority", "weight"],
-    "formula": ["priority", "weight"],
+    "score": ["priority", "weight", "ahp"],
+    "formula": ["priority", "weight", "ahp"],
+    "ahp": ["weight", "priority", "consistency"],
+    "heat": ["temperature", "lst", "cooling"],
     "limitation": ["limitations"],
     "limitations": ["limitation"],
     "causal": ["causal", "causality"],

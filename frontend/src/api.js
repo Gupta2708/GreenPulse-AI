@@ -80,8 +80,9 @@ export function getDashboard(options) {
   return request("/dashboard", { timeoutMs: 45000, ...options });
 }
 
-export function getAnalysisCurrent({ refresh = false, ...options } = {}) {
-  return request(`/api/analysis/current${refresh ? "?refresh=true" : ""}`, { timeoutMs: 45000, ...options });
+/** Modelled air quality (regional context; it does not affect priority). */
+export function getEnvironmentCurrent({ refresh = false, ...options } = {}) {
+  return request(`/api/environment/current${refresh ? "?refresh=true" : ""}`, { timeoutMs: 45000, ...options });
 }
 
 export function getSpatialCells(options) {
@@ -95,6 +96,22 @@ export function getCellHistory(cellId, options) {
 
 export function getLandsatHistory(options) {
   return request("/zones/landsat-history", options);
+}
+
+// ---- Decision engine and model results (read-only, produced offline by `python -m ml run`) ----
+
+/** A precomputed planting plan for one of the available tree budgets. */
+export function getPlan(trees, options) {
+  return request(`/api/plan?trees=${encodeURIComponent(trees)}`, options);
+}
+
+/** Model cards, validation metrics and figures for the "Models & validation" page. */
+export function getMlSummary(options) {
+  return request("/api/ml/summary", options);
+}
+
+export function mlFigureUrl(name) {
+  return `${API_BASE_URL}/api/ml/figures/${encodeURIComponent(name)}`;
 }
 
 // ---- AI Copilot (the Gemini key never reaches the browser; the backend calls Gemini) ----

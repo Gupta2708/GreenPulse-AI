@@ -6,19 +6,19 @@ export const TOUR_STEPS = [
     view: "overview",
     target: '[data-tour="kpis"]',
     title: "Campus overview",
-    body: "Key indicators come straight from the loaded datasets: campus area, green cover, NDVI, zones, cells and regional PM stress.",
+    body: "Key indicators come straight from the loaded data: campus area, green cover, NDVI, scored cells, the top zone and cell, and modelled PM2.5 as context.",
   },
   {
     view: "map",
     target: '[data-tour="map"]',
     title: "Interactive environmental map",
-    body: "Switch between the official zone priority layer and eight 50 m indicator layers. Click a zone or cell to inspect it.",
+    body: "Cell priority is the default layer. Switch to zone priority, robustness, the planting plan, model outputs or the 50 m indicators, then click a cell or zone.",
   },
   {
     view: "map",
     target: '[data-tour="score-breakdown"]',
     title: "Why a zone ranks where it does",
-    body: "Each official score is a weighted sum of five components. The breakdown shows every input, weight and contribution.",
+    body: "Each priority is the AHP-weighted sum of four criteria: summer heat, vegetation deficit, confirmed decline and built-up. The breakdown shows every score, weight and point.",
   },
   {
     view: "trends",
@@ -30,7 +30,7 @@ export const TOUR_STEPS = [
     view: "scenario",
     target: '[data-tour="scenario-weights"]',
     title: "Scenario Lab",
-    body: "Test how sensitive the order is to the weights. Results are experimental and never replace the official ranking.",
+    body: "Change the four weights to see how sensitive the ranking is, then pick a tree budget for the planting plan. Scenarios are hypothetical and never replace the official ranking.",
   },
 ];
 

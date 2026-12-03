@@ -1,9 +1,10 @@
 """Read-only, allowlisted GreenPulse data tools that Gemini may ask the server to run.
 
-Every tool reads through the existing services (official scoring, cached air quality, spatial
-cells, history CSVs). None writes files, runs shell commands, queries arbitrary URLs or reads
-arbitrary paths. Each returns a bounded payload for the model plus evidence, KPI facts and an
-optional visual for the UI, built here from server data rather than from model text.
+Every tool reads through the existing services (the decision engine in app/engine.py, cached
+modelled air quality, spatial cells, history CSVs). None writes files, runs shell commands, queries
+arbitrary URLs or reads arbitrary paths. Each returns a bounded payload for the model plus
+evidence, KPI facts and an optional visual for the UI, built here from server data rather than
+from model text.
 """
 
 import json
@@ -13,30 +14,31 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from .. import config
-from ..analysis import official_priority_table
-from ..data_loader import first_row_from_df, load_optional_dataset, load_required_dataset, records_from_df
+from .. import config, engine, ml_results
+from ..data_loader import first_row_from_df, load_optional_dataset, load_required_dataset, records_from_df, zone_key
 from ..external_apis import get_environment_data
-from ..scoring import FACTORS, scenario_scores, scoring_methodology, zone_key
 from ..spatial import cell_feature_collection, cell_history_records, spatial_summary
-from .methodology import LAYER_INFO, search_methodology
+from .methodology import search_methodology
 
 MAX_PAYLOAD_CHARS = 14_000
 # Same thresholds as frontend/src/lib/analysis.js STABLE_THRESHOLDS.
 STABLE_THRESHOLDS = {"mean_ndvi": 0.01, "green_cover_percent": 1.0}
 SENTINEL_LABEL = "Sentinel-2 seasonal composite"
 LANDSAT_LABEL = "Landsat annual composite (secondary context)"
+ENGINE_SOURCE = "GreenPulse decision engine (AHP-weighted, backend/data/ml)"
 LIMITATIONS = [
-    "Official priority scores are zone-level; 50 m cells carry indicators only and have no official score.",
+    "Priority ranks 403 scored 50 m cells (fragments under 1,000 m² are excluded); a zone's priority is the area-weighted mean of its cells.",
+    "AHP weights come from a team draft of pairwise judgements until the mentor's judgements are entered; the robustness test shows how much the ranking depends on them.",
+    "Expected cooling is an association measured from satellite data (land surface temperature vs NDVI), not a controlled experiment.",
+    "Planting plans are decision support for ground review, not verified planting sites; no species module or drone validation exists.",
+    "Land surface temperature has 100 m native resolution, so heat is smoothed at 50 m.",
     "NDVI green-cover thresholds are project-calibrated, not universal ecological classes.",
     "Dynamic World land cover is a supporting ~10 m indicator, not building-level ground truth.",
-    "PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates near one coordinate, not campus sensor readings.",
-    "PM stress is a project normalisation (caps 60 and 100 µg/m³), not an official AQI and not a forecast.",
+    "PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates near one coordinate, not campus sensor readings; they do not affect priority.",
     "Sentinel-2 (seasonal) and Landsat (annual) are different sensors and are never merged.",
-    "Mapped plantable potential is not a validated planting site; interventions need ground review.",
     "No causal link between vegetation change and air quality is claimed or tested.",
-    "The score is rule-based, not machine learning; no ML model, drone validation or species module exists.",
 ]
+CRITERION_LABELS = {criterion["key"]: criterion["label"] for criterion in engine.CRITERIA}
 
 
 class ToolInputError(ValueError):
@@ -69,14 +71,16 @@ class ToolResult:
     visual: dict[str, Any] | None = None
 
 
+def _engine_unavailable() -> "ToolInputError":
+    return ToolInputError("Decision-engine results are not available. They are produced offline by `python -m ml run` in the backend folder.")
+
+
 class AnalysisSnapshot:
-    """Loads the official analysis at most once per chat request so every tool sees the same data."""
+    """Loads data at most once per chat request so every tool sees the same values."""
 
     def __init__(self, environment_loader: Callable[[], dict[str, Any]] | None = None):
         self._environment_loader = environment_loader or (lambda: get_environment_data(history_hours=168))
         self._environment: dict[str, Any] | None = None
-        self._priority: list[dict[str, Any]] | None = None
-        self._issues: list[str] = []
         self._zone_names: dict[str, str] | None = None
         self._cells: dict[str, dict[str, Any]] | None = None
         self.scenario_weights: dict[str, float] | None = None
@@ -86,27 +90,23 @@ class AnalysisSnapshot:
             self._environment = self._environment_loader()
         return self._environment
 
-    def priority(self) -> list[dict[str, Any]]:
-        if self._priority is None:
-            table, issues = official_priority_table(self.environment())
-            self._priority = records_from_df(table)
-            self._issues = issues
-        return self._priority
-
-    def issues(self) -> list[str]:
-        self.priority()
-        return self._issues
+    def zones(self) -> list[dict[str, Any]]:
+        if not engine.available():
+            raise _engine_unavailable()
+        return engine.zones()
 
     def zone_names(self) -> dict[str, str]:
-        """Zone IDs and names from the zone dataset, without fetching air quality."""
+        """Zone IDs and names (engine zones, else the zone dataset), without fetching air quality."""
         if self._zone_names is None:
             names: dict[str, str] = {}
-            frame = load_required_dataset("zone_ndvi")
-            for record in frame.to_dict(orient="records"):
-                key = zone_key(record.get("zone_id"))
-                if key:
-                    name = record.get("zone_name")
-                    names[key] = name if isinstance(name, str) and name.strip() else key
+            if engine.available():
+                names = {row["zone_id"]: row.get("zone_name") or row["zone_id"] for row in engine.zones()}
+            else:
+                for record in load_required_dataset("zone_ndvi").to_dict(orient="records"):
+                    key = zone_key(record.get("zone_id"))
+                    if key:
+                        name = record.get("zone_name")
+                        names[key] = name if isinstance(name, str) and name.strip() else key
             self._zone_names = names
         return self._zone_names
 
@@ -123,10 +123,10 @@ class AnalysisSnapshot:
 
     def zone(self, zone_id: str) -> dict[str, Any]:
         resolved = self.resolve_zone(zone_id)
-        for row in self.priority():
-            if str(row.get("zone_id")) == resolved:
+        for row in self.zones():
+            if row["zone_id"] == resolved:
                 return row
-        raise ToolInputError(f"Zone {resolved} has no record in the official ranking.")
+        raise ToolInputError(f"Zone {resolved} has no scored cells.")
 
     def cells(self) -> dict[str, dict[str, Any]]:
         if self._cells is None:
@@ -134,18 +134,6 @@ class AnalysisSnapshot:
             features = payload.get("geojson", {}).get("features", []) if payload.get("available") else []
             self._cells = {str(feature["properties"].get("cell_id")): feature["properties"] for feature in features}
         return self._cells
-
-    def pm_context(self) -> dict[str, Any]:
-        environment = self.environment()
-        rows = self.priority()
-        stress = rows[0].get("pm_stress_score") if rows else environment.get("stress_score")
-        source = rows[0].get("pm_stress_source") if rows else environment.get("pm_stress_source")
-        return {
-            "pm_stress_score": _num(stress, 2),
-            "pm_stress_source": source,
-            "pm_fetched_at": environment.get("fetched_at"),
-            "pm_freshness": environment.get("freshness"),
-        }
 
 
 # ---------------------------------------------------------------- argument models
@@ -187,11 +175,15 @@ class CellArgs(BaseModel):
 
 class ScenarioArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    low_green_cover: float | None = Field(default=None, ge=0, le=100)
-    ndvi_decline: float | None = Field(default=None, ge=0, le=100)
-    built_up_pressure: float | None = Field(default=None, ge=0, le=100)
-    tree_gap: float | None = Field(default=None, ge=0, le=100)
-    pm_stress: float | None = Field(default=None, ge=0, le=100)
+    heat: float | None = Field(default=None, ge=0, le=100)
+    vegetation_deficit: float | None = Field(default=None, ge=0, le=100)
+    confirmed_decline: float | None = Field(default=None, ge=0, le=100)
+    built_up: float | None = Field(default=None, ge=0, le=100)
+
+
+class PlanArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trees: int | None = Field(default=None, ge=1, le=100_000)
 
 
 class MethodologyArgs(BaseModel):
@@ -202,32 +194,18 @@ class MethodologyArgs(BaseModel):
 # ---------------------------------------------------------------- tool implementations
 
 
-def _official_evidence(snapshot: AnalysisSnapshot) -> dict[str, Any]:
-    pm = snapshot.pm_context()
-    pm_text = (
-        f"PM stress {pm['pm_stress_score']} ({pm['pm_stress_source']}"
-        + (f", fetched {pm['pm_fetched_at']}" if pm["pm_fetched_at"] and pm["pm_stress_source"] == "modelled" else "")
-        + ")"
-    )
-    return {
-        "id": "official-ranking",
-        "label": "Official priority ranking",
-        "source": "GreenPulse rule-based score (backend/app/scoring.py), zone level",
-        "detail": pm_text,
-        "as_of": pm["pm_fetched_at"],
-    }
+def _engine_evidence(detail: str = "AHP weights, zone = area-weighted mean of cell priority") -> dict[str, Any]:
+    run_at = (ml_results._json("run_metadata.json") or {}).get("run_at_utc")  # noqa: SLF001
+    return {"id": "priority-ranking", "label": "Priority ranking (decision engine)", "source": ENGINE_SOURCE,
+            "detail": detail, "as_of": run_at}
 
 
-def _components(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        factor["key"]: {
-            "label": factor["label"],
-            "weight": config.SCORING_WEIGHTS[factor["key"]],
-            "component_score": _num(row.get(factor["score_field"]), 2),
-            "weighted_contribution": _num(row.get(f"contribution_{factor['key']}"), 2),
-        }
-        for factor in FACTORS
-    }
+def _weights_text() -> str:
+    return ", ".join(f"{CRITERION_LABELS[key]} {round(value * 100, 1)}%" for key, value in engine.weights().items())
+
+
+def _drivers_text(keys: list[str]) -> str:
+    return " + ".join(CRITERION_LABELS.get(key, key) for key in keys)
 
 
 def campus_overview(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
@@ -243,24 +221,27 @@ def campus_overview(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
         "moderate_vegetation_percent": _num(summary.get("moderate_vegetation_percent"), 2),
         "low_vegetation_percent": _num(summary.get("low_vegetation_percent"), 2),
     }
+    scored = len(engine.cells()) if engine.available() else None
     payload = {
         "source": "thapar_campus_summary.csv (Google Earth Engine, Sentinel-2 current composite) and the 50 m grid summary",
         "campus": campus,
         "analysis_zones": {"count": len(zones), "zones": [{"zone_id": key, "zone_name": name} for key, name in sorted(zones.items())]},
         "spatial_grid": {
             "usable_cells": spatial.get("cell_count"),
+            "scored_cells": scored,
             "grid_resolution_m": spatial.get("grid_resolution_m"),
             "history_years": spatial.get("years"),
             "history_season": spatial.get("season"),
         },
-        "notes": ["Green cover uses a project-calibrated NDVI threshold.", "Location: TIET campus, Patiala, Punjab, India."],
+        "notes": ["Green cover uses a project-calibrated NDVI threshold.", "Location: TIET campus, Patiala, Punjab, India.",
+                  "Grid fragments under 1,000 m² are mapped but not scored by the decision engine."],
     }
     facts = [
         {"label": "Campus area", "value": _fmt(campus["total_area_hectares"], 1), "unit": "ha", "source": "Campus summary"},
         {"label": "Green cover", "value": _fmt(campus["green_cover_percent"], 1, "%"), "unit": "", "source": "Sentinel-2 current composite"},
         {"label": "Average NDVI", "value": _fmt(campus["average_ndvi"], 3), "unit": "", "source": "Sentinel-2 current composite"},
         {"label": "Analysis zones", "value": str(len(zones)), "unit": "", "source": "Zone dataset"},
-        {"label": "50 m cells", "value": str(spatial.get("cell_count") or "N/A"), "unit": "", "source": "50 m grid"},
+        {"label": "Scored 50 m cells", "value": str(scored or "N/A"), "unit": "", "source": "Decision engine"},
     ]
     evidence = [{
         "id": "campus-summary", "label": "Campus summary",
@@ -271,124 +252,94 @@ def campus_overview(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
 
 
 def zone_rankings(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
-    rows = snapshot.priority()
-    zones = [
-        {
-            "rank": row.get("rank"),
-            "zone_id": row.get("zone_id"),
-            "zone_name": row.get("zone_name"),
-            "priority_score": _num(row.get("priority_score"), 2),
-            "priority_class": row.get("priority_class"),
-            "score_status": row.get("score_status"),
-            "reason": row.get("reason"),
-            "weighted_contributions": {factor["key"]: _num(row.get(f"contribution_{factor['key']}"), 2) for factor in FACTORS},
-        }
-        for row in rows
-    ]
-    pm = snapshot.pm_context()
+    rows = snapshot.zones()
+    k = engine.top_k()
+    zones = [{
+        "rank": row["rank"], "zone_id": row["zone_id"], "zone_name": row["zone_name"],
+        "mean_priority": row["mean_priority"], "criteria_mean_scores": row["criteria"],
+        f"cells_in_campus_top_{k}": row["top_k_cells"], "scored_cells": row["cells"],
+        "main_drivers": [CRITERION_LABELS[key] for key in row["drivers"]],
+        "trees_in_default_plan": row["planned_trees_default_plan"],
+    } for row in rows]
     payload = {
-        "source": "Official GreenPulse priority score: transparent rule-based weighted sum, zone level (not ML)",
-        "formula": "0.35×LowGreenCover + 0.25×NDVIDecline + 0.20×BuiltUpPressure + 0.10×TreeGap + 0.10×RegionalPMStress",
-        "shared_pm_stress": pm,
+        "source": ENGINE_SOURCE,
+        "method": f"{engine.ZONE_RULE}. Cell priority = AHP-weighted sum of four 0-100 criteria ({_weights_text()}).",
         "zones": zones,
-        "data_issues": snapshot.issues()[:5],
-        "notes": ["Ranks ordered by score; ties ordered by zone ID.", "The shared PM stress adds the same amount to every zone."],
+        "top_cells": engine.top_cells(5),
+        "notes": [f"Top {k} = the {k} highest-priority cells campus-wide.", "Criteria scores are area-weighted means over the zone's cells.",
+                  "Modelled PM2.5/PM10 does not affect priority."],
     }
-    scored = [zone for zone in zones if zone["priority_score"] is not None]
+    top = rows[0] if rows else None
     facts = []
-    if scored:
-        top = scored[0]
-        facts.append({"label": f"Top priority · {top['zone_id']}", "value": _fmt(top["priority_score"], 2), "unit": "/100",
-                      "detail": f"{top['zone_name']} · {top['priority_class']}", "source": "Official score"})
-    facts.append({"label": "Regional PM stress", "value": _fmt(pm["pm_stress_score"], 1), "unit": "/100",
-                  "detail": f"{pm['pm_stress_source']} · shared by all zones", "source": "Open-Meteo / CAMS modelled"})
+    if top:
+        facts.append({"label": f"Top priority · {top['zone_id']}", "value": _fmt(top["mean_priority"], 2), "unit": "/100",
+                      "detail": f"{top['zone_name']} · {top['top_k_cells']} cells in the top {k}", "source": "Decision engine"})
+        facts.append({"label": "Main drivers", "value": _drivers_text(top["drivers"]), "unit": "", "source": "AHP contributions"})
     visual = {
         "type": "table",
-        "title": "Official priority ranking",
-        "columns": ["Rank", "Zone", "Score", "Class"],
-        "rows": [[str(zone["rank"] or "—"), f"{zone['zone_id']} · {zone['zone_name']}", _fmt(zone["priority_score"], 2), zone["priority_class"]] for zone in zones],
-        "source": "Official rule-based score",
+        "title": "Zone priority ranking",
+        "columns": ["Rank", "Zone", "Mean priority", f"Top-{k} cells", "Main drivers"],
+        "rows": [[str(row["rank"]), f"{row['zone_id']} · {row['zone_name']}", _fmt(row["mean_priority"], 2), str(row["top_k_cells"]),
+                  _drivers_text(row["drivers"])] for row in rows],
+        "source": "Decision engine",
     }
-    return ToolResult(payload, [_official_evidence(snapshot)], facts, visual)
+    return ToolResult(payload, [_engine_evidence()], facts, visual)
 
 
 def zone_details(snapshot: AnalysisSnapshot, args: ZoneArgs) -> ToolResult:
     row = snapshot.zone(args.zone_id)
-    scored_count = sum(1 for item in snapshot.priority() if item.get("priority_score") is not None)
-    components = _components(row)
-    largest = max(
-        (item for item in components.items() if item[1]["weighted_contribution"] is not None),
-        key=lambda item: item[1]["weighted_contribution"], default=(None, None),
-    )
+    k = engine.top_k()
+    indicators = row.get("indicators") or {}
     payload = {
-        "zone_id": row.get("zone_id"),
-        "zone_name": row.get("zone_name"),
-        "official": {
-            "rank": row.get("rank"), "of_ranked_zones": scored_count,
-            "priority_score": _num(row.get("priority_score"), 2), "priority_class": row.get("priority_class"),
-            "score_status": row.get("score_status"), "missing_inputs": row.get("missing_inputs"), "reason": row.get("reason"),
-            "largest_contributor": largest[0],
+        "zone_id": row["zone_id"],
+        "zone_name": row["zone_name"],
+        "priority": {
+            "rank": row["rank"], "of_zones": len(snapshot.zones()), "mean_priority": row["mean_priority"],
+            f"cells_in_campus_top_{k}": row["top_k_cells"], "scored_cells": row["cells"],
+            "best_cell_rank": row.get("best_cell_rank"), "confirmed_decline_cells": row.get("confirmed_decline_cells"),
+            "mean_probability_in_top_k": row.get("mean_top_k_probability"),
+            "top_cells": row.get("top_cells"),
         },
-        "indicators": {
-            "zone_area_hectares": _num(row.get("zone_area_hectares"), 2),
-            "mean_ndvi": _num(row.get("mean_ndvi"), 4),
-            "vegetation_status": row.get("vegetation_status"),
-            "green_cover_percent": _num(row.get("green_cover_percent"), 2),
-            "tree_percent": _num(row.get("tree_percent"), 2),
-            "grass_percent": _num(row.get("grass_percent"), 2),
-            "built_up_percent": _num(row.get("built_up_percent"), 2),
-            "bare_land_percent": _num(row.get("bare_land_percent"), 2),
-            "potential_plantable_percent": _num(row.get("potential_plantable_percent"), 2),
-        },
-        "ndvi_trend": {
-            "dataset": f"{SENTINEL_LABEL} (Oct-Dec)",
-            "baseline_year": row.get("first_year"), "latest_year": row.get("latest_year"),
-            "baseline_mean_ndvi": _num(row.get("first_year_mean_ndvi"), 4),
-            "latest_mean_ndvi": _num(row.get("latest_year_mean_ndvi"), 4),
-            "ndvi_change": _num(row.get("ndvi_change"), 4),
-        },
-        "components": components,
-        "shared_pm_stress": snapshot.pm_context(),
+        "criteria": row["contributions"],
+        "planting_default_plan_trees": row["planned_trees_default_plan"],
+        "indicators": indicators,
         "sources": {
+            "priority, criteria": ENGINE_SOURCE,
             "mean_ndvi, green_cover_percent": "Sentinel-2 current composite",
             "tree/grass/built_up/bare/plantable percent": "Dynamic World land cover (supporting ~10 m indicator)",
-            "ndvi_trend": f"{SENTINEL_LABEL}, same Oct-Dec season each year",
+            "ndvi_change": f"{SENTINEL_LABEL}, same Oct-Dec season each year",
         },
+        "notes": ["'score' = area-weighted mean criterion score (0-100); 'points' = AHP weight x score; the points add up to the zone's mean priority."],
     }
-    zone_label = f"{row.get('zone_id')} · {row.get('zone_name')}"
+    zone_label = f"{row['zone_id']} · {row['zone_name']}"
     facts = [
-        {"label": f"{row.get('zone_id')} priority score", "value": _fmt(row.get("priority_score"), 2), "unit": "/100",
-         "detail": f"Rank {row.get('rank') or '—'} of {scored_count} · {row.get('priority_class')}", "source": "Official score"},
-        {"label": "Green cover", "value": _fmt(row.get("green_cover_percent"), 1, "%"), "unit": "", "source": "Sentinel-2"},
-        {"label": "NDVI change", "value": _fmt(row.get("ndvi_change"), 3, signed=True), "unit": "",
-         "detail": f"{row.get('first_year')}→{row.get('latest_year')}", "source": "Sentinel-2 seasonal"},
-        {"label": "Built-up", "value": _fmt(row.get("built_up_percent"), 1, "%"), "unit": "", "source": "Dynamic World"},
+        {"label": f"{row['zone_id']} mean priority", "value": _fmt(row["mean_priority"], 2), "unit": "/100",
+         "detail": f"Rank {row['rank']} of {len(snapshot.zones())}", "source": "Decision engine"},
+        {"label": f"Cells in top {k}", "value": str(row["top_k_cells"]), "unit": "", "detail": f"of {row['cells']} scored cells", "source": "Decision engine"},
+        {"label": "Main drivers", "value": _drivers_text(row["drivers"]), "unit": "", "source": "AHP contributions"},
+        {"label": "Green cover", "value": _fmt(indicators.get("green_cover_percent"), 1, "%"), "unit": "", "source": "Sentinel-2"},
     ]
     visual = {
         "type": "table",
-        "title": f"{zone_label}: score components",
-        "columns": ["Factor", "Weight", "Component", "Contribution"],
-        "rows": [[item["label"], f"{round(item['weight'] * 100)}%", _fmt(item["component_score"], 1), _fmt(item["weighted_contribution"], 2)] for item in components.values()],
-        "source": "Official rule-based score",
+        "title": f"{zone_label}: priority criteria",
+        "columns": ["Criterion", "Weight", "Mean score", "Points"],
+        "rows": [[item["label"], f"{round(item['weight'] * 100, 1)}%", _fmt(item["score"], 1), _fmt(item["points"], 2)] for item in row["contributions"]],
+        "source": "Decision engine",
     }
     evidence = [
-        {**_official_evidence(snapshot), "id": f"zone-{row.get('zone_id')}", "label": f"Zone details · {zone_label}"},
+        {**_engine_evidence(), "id": f"zone-{row['zone_id']}", "label": f"Zone details · {zone_label}"},
         {"id": "sentinel2-history", "label": "Sentinel-2 NDVI history", "source": "thapar_historical_zone_ndvi_2018_2025.csv",
-         "detail": f"{SENTINEL_LABEL}, {row.get('first_year')}–{row.get('latest_year')}", "as_of": None},
-        {"id": "dynamic-world", "label": "Dynamic World land cover", "source": "thapar_zone_land_cover.csv",
-         "detail": "Supporting zone-level indicator", "as_of": None},
+         "detail": f"{SENTINEL_LABEL}, Oct-Dec composites", "as_of": None},
     ]
     return ToolResult(payload, evidence, facts, visual)
 
 
-COMPARE_METRICS = [
-    ("priority_score", "Official priority score", 2, ""),
+INDICATOR_METRICS = [
     ("green_cover_percent", "Green cover", 2, "%"),
     ("tree_percent", "Tree cover", 2, "%"),
-    ("built_up_percent", "Built-up", 2, "%"),
+    ("built_up_percent", "Built-up (Dynamic World)", 2, "%"),
     ("mean_ndvi", "Mean NDVI", 4, ""),
     ("ndvi_change", "NDVI change (baseline→latest)", 4, ""),
-    ("potential_plantable_percent", "Plantable potential", 2, "%"),
 ]
 
 
@@ -398,55 +349,54 @@ def compare_zones(snapshot: AnalysisSnapshot, args: CompareArgs) -> ToolResult:
         raise ToolInputError("Provide two or three different zone IDs.")
     rows = [snapshot.zone(zone_id) for zone_id in ids]
     reference = rows[0]
+    k = engine.top_k()
+    metric_defs = [("mean_priority", "Mean priority", 2, "", lambda r: r["mean_priority"]),
+                   ("top_k_cells", f"Cells in top {k}", 0, "", lambda r: r["top_k_cells"])]
+    metric_defs += [(f"{c['key']}_score", f"{c['label']} (mean score)", 2, "", lambda r, key=c["key"]: r["criteria"].get(key)) for c in engine.CRITERIA]
+    metric_defs += [(name, label, digits, unit, lambda r, name=name: (r.get("indicators") or {}).get(name)) for name, label, digits, unit in INDICATOR_METRICS]
     metrics = []
-    for field_name, label, digits, unit in COMPARE_METRICS:
-        values = {str(row["zone_id"]): _num(row.get(field_name), digits) for row in rows}
+    for name, label, digits, unit, getter in metric_defs:
+        values = {row["zone_id"]: _num(getter(row), digits) for row in rows}
         differences = {}
         for other in rows[1:]:
-            a, b = values[str(reference["zone_id"])], values[str(other["zone_id"])]
+            a, b = values[reference["zone_id"]], values[other["zone_id"]]
             differences[f"{reference['zone_id']} minus {other['zone_id']}"] = None if a is None or b is None else round(a - b, digits)
         available = {key: value for key, value in values.items() if value is not None}
-        metrics.append({
-            "metric": field_name, "label": label, "unit": unit, "values": values, "differences": differences,
-            "highest": max(available, key=available.get) if available else None,
-        })
-    contribution_gaps = {}
+        metrics.append({"metric": name, "label": label, "unit": unit, "values": values, "differences": differences,
+                        "highest": max(available, key=available.get) if available else None})
+    gaps = {}
     for other in rows[1:]:
-        gaps = {}
-        for factor in FACTORS:
-            a = _num(reference.get(f"contribution_{factor['key']}"), 2)
-            b = _num(other.get(f"contribution_{factor['key']}"), 2)
-            gaps[factor["key"]] = None if a is None or b is None else round(a - b, 2)
-        available = {key: value for key, value in gaps.items() if value is not None}
-        contribution_gaps[f"{reference['zone_id']} minus {other['zone_id']}"] = {
-            "by_factor": gaps,
+        points_ref = {item["key"]: item["points"] for item in reference["contributions"]}
+        points_other = {item["key"]: item["points"] for item in other["contributions"]}
+        by_criterion = {key: None if points_ref.get(key) is None or points_other.get(key) is None else round(points_ref[key] - points_other[key], 2)
+                        for key in engine.CRITERION_KEYS}
+        available = {key: value for key, value in by_criterion.items() if value is not None}
+        gaps[f"{reference['zone_id']} minus {other['zone_id']}"] = {
+            "priority_gap": round(reference["mean_priority"] - other["mean_priority"], 2),
+            "points_by_criterion": by_criterion,
             "largest_driver": max(available, key=lambda key: abs(available[key])) if available else None,
         }
     payload = {
-        "source": "Official zone ranking and its indicator inputs (Sentinel-2, Dynamic World, Sentinel-2 seasonal history)",
-        "zones": [{"zone_id": row["zone_id"], "zone_name": row.get("zone_name"), "rank": row.get("rank"),
-                   "priority_class": row.get("priority_class")} for row in rows],
+        "source": f"{ENGINE_SOURCE}; indicators from Sentinel-2 and Dynamic World",
+        "zones": [{"zone_id": row["zone_id"], "zone_name": row["zone_name"], "rank": row["rank"]} for row in rows],
         "metrics": metrics,
-        "weighted_contribution_gaps": contribution_gaps,
-        "shared_pm_stress": snapshot.pm_context(),
+        "priority_gap_by_criterion": gaps,
         "notes": ["Differences are the first zone minus each other zone.",
-                  "The shared PM stress contributes equally to every zone, so it never explains a score gap."],
+                  "Points = AHP weight x mean criterion score; the point gaps add up to the priority gap.",
+                  "Indicators (green cover, tree cover, Dynamic World built-up, NDVI) are context and are not part of the priority."],
     }
     visual = {
         "type": "table",
         "title": "Zone comparison",
-        "columns": ["Indicator", *[f"{row['zone_id']}" for row in rows]],
+        "columns": ["Measure", *[row["zone_id"] for row in rows]],
         "rows": [[f"{metric['label']}{' (%)' if metric['unit'] == '%' else ''}",
-                  *[_fmt(metric["values"][str(row["zone_id"])], 3 if metric["metric"] in ("mean_ndvi", "ndvi_change") else 2,
+                  *[_fmt(metric["values"][row["zone_id"]], 3 if metric["metric"] in ("mean_ndvi", "ndvi_change") else (0 if metric["metric"] == "top_k_cells" else 2),
                          signed=metric["metric"] == "ndvi_change") for row in rows]] for metric in metrics],
-        "source": "Official score and indicators",
+        "source": "Decision engine and indicators",
     }
-    facts = [
-        {"label": f"{row['zone_id']} score", "value": _fmt(row.get("priority_score"), 2), "unit": "/100",
-         "detail": f"{row.get('zone_name')} · rank {row.get('rank') or '—'}", "source": "Official score"}
-        for row in rows
-    ]
-    return ToolResult(payload, [_official_evidence(snapshot)], facts, visual)
+    facts = [{"label": f"{row['zone_id']} mean priority", "value": _fmt(row["mean_priority"], 2), "unit": "/100",
+              "detail": f"{row['zone_name']} · rank {row['rank']}", "source": "Decision engine"} for row in rows]
+    return ToolResult(payload, [_engine_evidence()], facts, visual)
 
 
 def _series(records: list[dict[str, Any]], field_name: str, digits: int) -> list[dict[str, Any]]:
@@ -549,6 +499,7 @@ def vegetation_history(snapshot: AnalysisSnapshot, args: HistoryArgs) -> ToolRes
     return ToolResult(payload, evidence, facts, visual)
 
 
+
 def air_quality_context(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
     environment = snapshot.environment()
     averages = environment.get("averages_24h") or {}
@@ -556,7 +507,6 @@ def air_quality_context(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
     records = environment.get("records") or []
     pm25 = [value for value in (_num(record.get("pm2_5"), 2) for record in records) if value is not None]
     pm10 = [value for value in (_num(record.get("pm10"), 2) for record in records) if value is not None]
-    components = environment.get("stress_components") or {}
     payload = {
         "label": config.AIR_QUALITY_LABEL,
         "source": environment.get("source"),
@@ -572,11 +522,6 @@ def air_quality_context(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
             "window_end_local": averages.get("window_end"), "span_hours": averages.get("span_hours"),
             "complete": averages.get("complete"),
         },
-        "pm_stress": {
-            "score": _num(environment.get("stress_score"), 2), "source": environment.get("pm_stress_source"),
-            "pm25_score": _num(components.get("pm25_score"), 2), "pm10_score": _num(components.get("pm10_score"), 2),
-            "formula": "0.6 × min(PM2.5 24h mean / 60 × 100, 100) + 0.4 × min(PM10 24h mean / 100 × 100, 100); fallback 60 without data",
-        },
         "available_history": {
             "hours": len(records),
             "first_time_local": records[0].get("time") if records else None,
@@ -585,15 +530,12 @@ def air_quality_context(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
             "pm10_min": min(pm10) if pm10 else None, "pm10_max": max(pm10) if pm10 else None,
         },
         "provider_status": environment.get("provider_status"),
-        "notes": ["The 60 and 100 µg/m³ caps are project normalisation values, not regulatory limits.",
-                  "The same regional PM stress is added to every zone, so it cannot change their relative order."],
+        "notes": ["Regional context only: a ~10-40 km model cannot tell campus cells apart, so PM does not affect priority.",
+                  "These are model estimates for one coordinate near campus, not measurements."],
     }
-    modelled = environment.get("pm_stress_source") == "modelled"
     facts = [
         {"label": "PM2.5 · 24 h mean", "value": _fmt(averages.get("pm2_5"), 1), "unit": "µg/m³", "detail": "Modelled estimate", "source": "Open-Meteo / CAMS"},
         {"label": "PM10 · 24 h mean", "value": _fmt(averages.get("pm10"), 1), "unit": "µg/m³", "detail": "Modelled estimate", "source": "Open-Meteo / CAMS"},
-        {"label": "PM stress", "value": _fmt(environment.get("stress_score"), 1), "unit": "/100",
-         "detail": "Modelled" if modelled else "Documented fallback", "source": "Project normalisation, not AQI"},
         {"label": "Data freshness", "value": str(environment.get("freshness") or "unknown").capitalize(), "unit": "",
          "detail": f"Model time {environment.get('last_updated') or 'N/A'} (IST)", "source": "Open-Meteo"},
     ]
@@ -619,82 +561,87 @@ def cell_details(snapshot: AnalysisSnapshot, args: CellArgs) -> ToolResult:
         raise ToolInputError(f"Unknown cell '{args.cell_id}'. Cell IDs look like 'C_12612,67168'.")
     zone_id = zone_key(properties.get("zone_id"))
     indicators = {name: _num(properties.get(name), digits) for name, digits in CELL_FIELDS}
+    scored = engine.cell(args.cell_id) if engine.available() else None
     payload = {
         "cell_id": args.cell_id,
-        "level": "50 m grid cell (indicators only; no official priority score at cell level)",
+        "level": "50 m grid cell",
         "parent_zone": {"zone_id": zone_id, "zone_name": properties.get("zone_name")},
+        "priority": ({"score_0_100": _num(scored.get("priority_score"), 2), "rank": scored.get("priority_rank"), "of_cells": len(engine.cells())}
+                     if scored else "not scored (grid fragment under 1,000 m²)"),
         "indicators": indicators,
         "ndvi_change_years": {"baseline_year": properties.get("baseline_year"), "latest_year": properties.get("latest_year")},
         "sources": {"ndvi/ndbi/ndwi/green_cover": "Sentinel-2 current composite (50 m grid)",
                     "tree/grass/built_up/bare/plantable": "Dynamic World-derived (supporting indicator)",
                     "ndvi_change": "Sentinel-2 seasonal composites (50 m grid history)"},
         "notes": ["Mapped plantable potential is not a validated planting site; it needs ground review.",
-                  "The parent zone's official score applies to the whole zone, not to this cell."],
+                  "Use get_cell_ml_profile for the full priority breakdown, trend, heat and planting details."],
     }
     facts = [
         {"label": "Cell NDVI", "value": _fmt(indicators["mean_ndvi"], 3), "unit": "", "detail": args.cell_id, "source": "Sentinel-2"},
         {"label": "Green cover", "value": _fmt(indicators["green_cover_percent"], 1, "%"), "unit": "", "source": "Sentinel-2"},
         {"label": "Built-up", "value": _fmt(indicators["built_up_percent"], 1, "%"), "unit": "", "source": "Dynamic World"},
-        {"label": "Plantable potential", "value": _fmt(indicators["potential_plantable_percent"], 1, "%"), "unit": "",
-         "detail": "Not a validated site", "source": "Dynamic World-derived"},
     ]
+    if scored:
+        facts.insert(0, {"label": "Cell priority", "value": _fmt(scored.get("priority_score"), 1), "unit": "/100",
+                         "detail": f"rank {scored.get('priority_rank')} of {len(engine.cells())}", "source": "Decision engine"})
     evidence = [{"id": f"cell-{args.cell_id}", "label": f"50 m cell {args.cell_id}", "source": "thapar_50m_master_current_2025.csv",
-                 "detail": f"Parent zone {zone_id} · indicators only", "as_of": None}]
+                 "detail": f"Parent zone {zone_id}", "as_of": None}]
     return ToolResult(payload, evidence, facts)
 
 
-def methodology_overview(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
-    method = scoring_methodology()
-    payload = {
-        **method,
-        "official_formula": "Priority = 0.35×LowGreenCover + 0.25×NDVIDecline + 0.20×BuiltUpPressure + 0.10×TreeGap + 0.10×RegionalPMStress",
-        "shared_pm_note": "Regional PM stress is one shared value added to every zone; changing only that common term shifts all scores equally and cannot reorder zones.",
-        "reason_triggers": "green cover < 60%, NDVI change < -0.05, built-up > 70%, PM stress > 60",
-        "limitations": LIMITATIONS,
-    }
-    facts = [{"label": factor["label"], "value": f"{round(config.SCORING_WEIGHTS[factor['key']] * 100)}%", "unit": "weight", "source": "Official method"} for factor in FACTORS]
-    evidence = [{"id": "methodology", "label": "Official scoring methodology", "source": "backend/app/scoring.py · README Priority scoring",
-                 "detail": "Weights, formulas, classes, limitations", "as_of": None}]
+def methodology_overview(_: AnalysisSnapshot, __: NoArgs) -> ToolResult:
+    if not engine.available():
+        raise _engine_unavailable()
+    method = engine.method()
+    payload = {**method, "limitations": LIMITATIONS}
+    ahp = method["ahp"]
+    facts = [{"label": c["label"], "value": f"{round(c['weight'] * 100, 1)}%", "unit": "weight", "source": "AHP"} for c in method["criteria"]]
+    facts.append({"label": "Consistency ratio", "value": _fmt(ahp.get("consistency_ratio"), 3), "unit": "",
+                  "detail": "acceptable below 0.10", "source": "AHP"})
+    evidence = [{"id": "methodology", "label": "Decision-engine method", "source": "backend/app/engine.py · backend/ml/decision.py · README Method",
+                 "detail": "Criteria, AHP weights, consistency, robustness, limitations", "as_of": method.get("run_at_utc")}]
     return ToolResult(payload, evidence, facts)
 
 
 def scenario_comparison(snapshot: AnalysisSnapshot, args: ScenarioArgs) -> ToolResult:
+    if not engine.available():
+        raise _engine_unavailable()
     provided = args.model_dump(exclude_none=True)
     if provided:
-        weights = {factor["key"]: provided.get(factor["key"], 0.0) for factor in FACTORS}
+        weights = {key: provided.get(key, 0.0) for key in engine.CRITERION_KEYS}
         origin = "weights supplied in the question"
     elif snapshot.scenario_weights:
         weights = dict(snapshot.scenario_weights)
         origin = "the user's current Scenario Lab weights"
     else:
         raise ToolInputError("No scenario weights were given and the Scenario Lab weights are not in the current context.")
-    result = scenario_scores(snapshot.priority(), weights)
-    if not result["valid"]:
-        raise ToolInputError("All scenario weights are zero, so no hypothetical score can be calculated.")
+    result = engine.scenario(weights)
+    if result is None:
+        raise ToolInputError("All scenario weights are zero, so no hypothetical priority can be calculated.")
+    k = result["top_k"]
     payload = {
-        "label": "HYPOTHETICAL Scenario Lab result: experimental sensitivity analysis, NOT the official ranking",
+        "label": "HYPOTHETICAL Scenario Lab result: sensitivity analysis, NOT the official AHP ranking",
         "weights_origin": origin,
-        "raw_weights": result["raw_weights"],
-        "effective_weights": result["effective_weights"],
-        "official_weights": dict(config.SCORING_WEIGHTS),
-        "rows": result["rows"],
-        "excluded_zones": result["excluded"],
-        "all_tied": result["all_tied"],
-        "has_ties": result["has_ties"],
-        "notes": ["Uses the official component scores unchanged; only the weights differ.",
-                  "Equal scenario scores share a rank. A PM-only weighting ties every zone because PM stress is shared."],
+        "raw_weights": weights,
+        **result,
+        "notes": ["Uses the same 0-100 criterion scores for all 403 cells; only the weights differ.",
+                  f"top_k_overlap = cells in both the official and the scenario top {k}."],
     }
     visual = {
         "type": "table", "title": "Hypothetical scenario vs official",
         "columns": ["Zone", "Official", "Scenario", "Rank change"],
-        "rows": [[f"{row['zone_id']} · {row['zone_name']}", f"{_fmt(row['official_score'], 2)} (#{row['official_rank']})",
-                  f"{_fmt(row['scenario_score'], 2)} (#{row['scenario_rank']})",
-                  "tied" if result["all_tied"] else (f"{row['rank_change']:+d}" if row["rank_change"] else "0")] for row in result["rows"]],
-        "source": "Scenario Lab (experimental)",
+        "rows": [[f"{row['zone_id']} · {row['zone_name']}", f"{_fmt(row['official_mean_priority'], 2)} (#{row['official_rank']})",
+                  f"{_fmt(row['scenario_mean_priority'], 2)} (#{row['scenario_rank']})",
+                  f"{row['rank_change']:+d}" if row["rank_change"] else "0"] for row in result["zones"]],
+        "source": "Scenario Lab (hypothetical)",
     }
-    evidence = [{"id": "scenario", "label": "Scenario Lab (hypothetical)", "source": "Official components re-weighted on the server",
-                 "detail": "Experimental; the official ranking is unchanged", "as_of": None}]
-    return ToolResult(payload, evidence, [], visual)
+    facts = [
+        {"label": f"Top-{k} overlap", "value": f"{result['top_k_overlap']} of {k}", "unit": "", "source": "Scenario vs official"},
+        {"label": "Rank correlation", "value": _fmt(result["spearman_vs_official"], 3), "unit": "", "detail": "Spearman, all cells", "source": "Scenario vs official"},
+    ]
+    evidence = [{"id": "scenario", "label": "Scenario Lab (hypothetical)", "source": "Decision-engine criteria re-weighted on the server",
+                 "detail": "The official ranking is unchanged", "as_of": None}]
+    return ToolResult(payload, evidence, facts, visual)
 
 
 def project_methodology(_: AnalysisSnapshot, args: MethodologyArgs) -> ToolResult:
@@ -705,6 +652,110 @@ def project_methodology(_: AnalysisSnapshot, args: MethodologyArgs) -> ToolResul
         evidence.append({"id": "layer-glossary", "label": "Map layer glossary", "source": "Spatial Explorer layer definitions",
                          "detail": ", ".join(item["label"] for item in payload["map_layer_glossary"]), "as_of": None})
     return ToolResult(payload, evidence)
+
+
+
+# ---------------------------------------------------------------- models, cell profiles and planting plans
+
+
+def ml_overview(_: AnalysisSnapshot, __: NoArgs) -> ToolResult:
+    summary = ml_results.ml_summary()
+    if not summary.get("available"):
+        raise _engine_unavailable()
+    cards = [{key: card.get(key) for key in ("id", "name", "kind", "method", "validation", "metrics", "baseline", "verdict", "limitations", "status")}
+             for card in summary.get("model_cards", [])]
+    payload = {
+        "level": "Models behind the decision engine, trained offline and each validated against a baseline",
+        "run_at_utc": summary.get("run", {}).get("run_at_utc"),
+        "headline_findings": summary.get("headline", []),
+        "model_cards": cards,
+        "ahp_weights": summary.get("decision", {}).get("ahp", {}).get("weights"),
+        "disclaimer": summary.get("disclaimer"),
+    }
+    facts = [{"label": item["label"], "value": item["value"], "unit": "", "detail": item.get("detail"), "source": item.get("source")}
+             for item in summary.get("headline", [])[:6]]
+    evidence = [{"id": "ml-run", "label": "Model results", "source": "backend/data/ml (python -m ml run)",
+                 "detail": ", ".join(summary.get("run", {}).get("modules", [])[:8]), "as_of": summary.get("run", {}).get("run_at_utc")}]
+    return ToolResult(payload, evidence, facts)
+
+
+def ml_cell_profile(_: AnalysisSnapshot, args: CellArgs) -> ToolResult:
+    if not engine.available():
+        raise _engine_unavailable()
+    row = engine.cell(args.cell_id)
+    if row is None:
+        raise ToolInputError(f"No priority for cell '{args.cell_id}'. Cells under 1,000 m² are not scored.")
+    labels = ml_results.ml_cells().get("cluster_labels", {})
+    cluster = row.get("cluster")
+    total = len(engine.cells())
+    k = engine.top_k()
+    payload = {
+        "cell_id": args.cell_id,
+        "zone_id": row.get("zone_id"),
+        "priority": {"score_0_100": _num(row.get("priority_score"), 2), "rank": row.get("priority_rank"), "of_cells": total,
+                     f"probability_in_top_{k}": _num(row.get("top_k_probability"), 3),
+                     "rank_90pct_range": [row.get("rank_p05"), row.get("rank_p95")], "topsis_rank": row.get("topsis_rank")},
+        "criteria": engine.contributions(row),
+        "criteria_raw": {"summer_lst_c": _num(row.get("heat_raw"), 2), "vegetation_deficit": _num(row.get("vegetation_deficit_raw"), 3),
+                         "confirmed_decline_ndvi_per_year": _num(row.get("confirmed_decline_raw"), 4), "ndbi": _num(row.get("built_up_raw"), 3)},
+        "trend": {"annual_sen_slope_ndvi_per_year": _num(row.get("s2_sen_slope"), 4), "annual_class": row.get("s2_trend"),
+                  "monthly_class": row.get("monthly_trend"), "confirmed_decline": row.get("confirmed_decline_flag"),
+                  "endpoint_change_2018_2025": _num(row.get("endpoint_change"), 3)},
+        "cluster": {"id": cluster, "description": labels.get(str(int(cluster))) if cluster is not None else None},
+        "anomaly": {"score": _num(row.get("anomaly_score"), 3), "rank": row.get("anomaly_rank"),
+                    "flagged": row.get("is_anomaly"), "drivers": row.get("anomaly_drivers")},
+        "heat": {"mean_summer_lst_c": _num(row.get("lst_mean"), 2), "lst_trend_c_per_year": _num(row.get("lst_sen_slope_c_per_year"), 3)},
+        "planting_plan_default": {"planned_trees": row.get("planned_trees"), "space_limit_trees": row.get("capacity_trees"),
+                                  "expected_cooling_c": _num(row.get("expected_cooling_c"), 3)},
+        "notes": ["'points' = AHP weight x criterion score; they add up to the cell priority.",
+                  "Expected cooling is an association from satellite data, not a measured outcome."],
+    }
+    facts = [
+        {"label": "Cell priority", "value": _fmt(row.get("priority_score"), 1), "unit": "/100", "detail": f"rank {row.get('priority_rank')} of {total}", "source": "Decision engine"},
+        {"label": f"Top-{k} probability", "value": _fmt(row.get("top_k_probability"), 2), "unit": "", "source": "Robustness test"},
+        {"label": "Summer LST", "value": _fmt(row.get("lst_mean"), 1, " °C"), "unit": "", "source": "Landsat"},
+        {"label": "Annual trend", "value": str(row.get("s2_trend")), "unit": "", "source": "Mann-Kendall"},
+    ]
+    visual = {"type": "table", "title": f"Cell {args.cell_id}: priority criteria", "columns": ["Criterion", "Weight", "Score", "Points"],
+              "rows": [[item["label"], f"{round(item['weight'] * 100, 1)}%", _fmt(item["score"], 1), _fmt(item["points"], 2)]
+                       for item in payload["criteria"]], "source": "Decision engine"}
+    evidence = [{"id": f"ml-cell-{args.cell_id}", "label": f"Cell profile {args.cell_id}", "source": "backend/data/ml/cell_priority.csv and related outputs",
+                 "detail": "Priority, criteria and model outputs", "as_of": None}]
+    return ToolResult(payload, evidence, facts, visual)
+
+
+def planting_plan(_: AnalysisSnapshot, args: PlanArgs) -> ToolResult:
+    if not engine.available():
+        raise _engine_unavailable()
+    budgets = engine.plan_budgets()
+    trees = args.trees or engine.default_budget()
+    plan = engine.plan(int(trees)) if trees else None
+    if plan is None:
+        raise ToolInputError(f"No precomputed plan for {trees} trees. Available numbers of trees: {budgets}.")
+    m = plan["metrics"]
+    payload = {
+        "level": "Decision support for ground review (not verified planting suitability)",
+        "tree_budget": plan["tree_budget"],
+        "trees": m.get("trees"), "site_count": m.get("sites"),
+        "mean_cooling_in_planted_cells_c": _num(m.get("mean_cooling_in_planted_cells_c"), 3),
+        "campus_mean_cooling_c": _num(m.get("campus_mean_cooling_c"), 4),
+        "objective_vs_greedy_highest_priority": {"optimiser": _num(m.get("milp_objective"), 1), "greedy": _num(m.get("greedy_priority_objective"), 1)},
+        "trees_by_zone": plan.get("trees_by_zone"),
+        "top_sites": [{key: site.get(key) for key in ("cell_id", "zone_id", "planned_trees", "expected_cooling_c", "priority_rank")}
+                      for site in plan.get("sites", [])[:20]],
+        "method": "Mixed-integer linear programme: maximise priority-weighted cooling for the given number of trees; space per cell, >=10 trees per site, <=40% of trees per zone.",
+        "assumptions": plan.get("assumptions"),
+        "capacity_rule": plan.get("capacity_rule"),
+        "caveat": plan.get("caveat"),
+        "available_tree_budgets": budgets,
+    }
+    facts = [
+        {"label": "Trees", "value": str(m.get("trees")), "unit": "", "detail": f"{m.get('sites')} sites", "source": "Planting optimiser"},
+        {"label": "Cooling in planted cells", "value": _fmt(m.get("mean_cooling_in_planted_cells_c"), 2, " °C"), "unit": "", "source": "Heat model + optimiser"},
+    ]
+    evidence = [{"id": f"ml-plan-{plan['tree_budget']}", "label": f"Planting plan · {plan['tree_budget']} trees",
+                 "source": "backend/data/ml/planting_plans_by_budget.csv", "detail": "Precomputed by the offline optimiser", "as_of": None}]
+    return ToolResult(payload, evidence, facts)
 
 
 # ---------------------------------------------------------------- registry
@@ -733,12 +784,12 @@ TOOLS: dict[str, ToolSpec] = {
     for spec in [
         ToolSpec("get_campus_overview", "Campus-wide facts: total area, green cover, average NDVI, vegetation classes, zone list, 50 m cell count and history years.",
                  "Reading the campus overview", NoArgs, campus_overview, _no_params),
-        ToolSpec("get_zone_rankings", "The current OFFICIAL zone priority ranking: rank, score, class, reason and weighted contributions for every zone, plus the shared PM stress used.",
-                 "Fetching the official zone ranking", NoArgs, zone_rankings, _no_params),
-        ToolSpec("get_zone_details", "All indicators, NDVI trend and official score components for one analysis zone.",
+        ToolSpec("get_zone_rankings", "The zone priority ranking from the decision engine: rank, mean cell priority (0-100), mean score of each of the four criteria, cells in the campus top 40 and main drivers for every zone, plus the top cells.",
+                 "Fetching the zone ranking", NoArgs, zone_rankings, _no_params),
+        ToolSpec("get_zone_details", "One analysis zone: rank, mean priority, the four criteria with AHP weights and points, top cells, trees in the default plan, and descriptive indicators (green cover, land cover, NDVI change).",
                  "Fetching zone details", ZoneArgs, zone_details,
                  lambda ids: {"type": "object", "properties": {"zone_id": _zone_param(ids)}, "required": ["zone_id"]}),
-        ToolSpec("compare_zones", "Deterministic comparison of 2 or 3 zones: scores, green cover, tree cover, built-up, NDVI, NDVI change, and which weighted factors explain the score gap.",
+        ToolSpec("compare_zones", "Deterministic comparison of 2 or 3 zones: mean priority, cells in the top 40, mean score of each criterion, descriptive indicators, and which criteria explain the priority gap.",
                  "Comparing zones", CompareArgs, compare_zones,
                  lambda ids: {"type": "object", "properties": {"zone_ids": {"type": "array", "items": _zone_param(ids), "minItems": 2, "maxItems": 3,
                                                                               "description": "Two or three different zone IDs; the first is the reference."}},
@@ -750,18 +801,26 @@ TOOLS: dict[str, ToolSpec] = {
                      "unit": {"type": "string", "enum": ["zone", "cell"]},
                      "zone_id": _zone_param(ids),
                      "cell_id": {"type": "string", "description": "50 m cell ID such as C_12612,67168 (unit=cell only)."}}}),
-        ToolSpec("get_air_quality_context", "Latest modelled PM2.5/PM10 near campus (Open-Meteo/CAMS): current values, 24-hour means and window, PM stress, freshness and fetch time.",
+        ToolSpec("get_air_quality_context", "Latest modelled PM2.5/PM10 near campus (Open-Meteo/CAMS regional estimate): current values, 24-hour means and window, freshness and fetch time. Context only; it does not affect priority.",
                  "Fetching modelled air quality", NoArgs, air_quality_context, _no_params),
-        ToolSpec("get_spatial_cell_details", "Indicators of one 50 m grid cell (NDVI, NDBI, NDWI, land cover, plantable potential, NDVI change) and its parent zone. Cells have no official score.",
+        ToolSpec("get_spatial_cell_details", "Indicators of one 50 m grid cell (NDVI, NDBI, NDWI, land cover, plantable potential, NDVI change), its parent zone and its priority score and rank if it is scored.",
                  "Fetching 50 m cell details", CellArgs, cell_details,
                  lambda _: {"type": "object", "properties": {"cell_id": {"type": "string", "description": "Cell ID such as C_12612,67168."}}, "required": ["cell_id"]}),
-        ToolSpec("get_scoring_methodology", "The official scoring formula, weights, component formulas, PM rules, class thresholds and scientific limitations.",
-                 "Reading the scoring methodology", NoArgs, methodology_overview, _no_params),
-        ToolSpec("get_scenario_comparison", "HYPOTHETICAL Scenario Lab comparison: re-weights the official component scores with the given 0-100 weights (normalised to 100%), or with the user's current Scenario Lab weights when none are given. Never the official ranking.",
+        ToolSpec("get_scoring_methodology", "The decision-engine method: the four criteria and how they are measured, AHP weights and consistency ratio, robustness tests (Monte Carlo, TOPSIS, equal weights), the zone rule and scientific limitations.",
+                 "Reading the method", NoArgs, methodology_overview, _no_params),
+        ToolSpec("get_scenario_comparison", "HYPOTHETICAL Scenario Lab comparison: re-weights the four criteria (heat, vegetation_deficit, confirmed_decline, built_up) with the given 0-100 weights (normalised to 100%), or with the user's current Scenario Lab weights when none are given; re-ranks all cells and zones and reports overlap with the official top 40. Never the official ranking.",
                  "Calculating the hypothetical scenario", ScenarioArgs, scenario_comparison,
                  lambda _: {"type": "object", "properties": {key: {"type": "number", "minimum": 0, "maximum": 100}
-                                                             for key in ("low_green_cover", "ndvi_decline", "built_up_pressure", "tree_gap", "pm_stress")}}),
-        ToolSpec("get_project_methodology", "Search allowlisted GreenPulse documentation (overview, datasets, scoring notes, limitations, roadmap) and map layer definitions.",
+                                                             for key in ("heat", "vegetation_deficit", "confirmed_decline", "built_up")}}),
+        ToolSpec("get_ml_results", "Models & validation: headline findings and model cards for the trend tests, clustering, anomaly detection, NDVI forecast, land-cover classifier, heat-island model and the AHP decision engine / planting optimiser, each with its validation and baseline.",
+                 "Reading the model results", NoArgs, ml_overview, _no_params),
+        ToolSpec("get_cell_ml_profile", "Full profile of one scored 50 m cell: priority score and rank, the four criteria with points, robustness, statistical trend, cluster, anomaly flag, summer land surface temperature and its place in the default planting plan.",
+                 "Fetching the cell's ML profile", CellArgs, ml_cell_profile,
+                 lambda _: {"type": "object", "properties": {"cell_id": {"type": "string", "description": "Cell ID such as C_12612,67168."}}, "required": ["cell_id"]}),
+        ToolSpec("get_planting_plan", "Optimised planting plan for a given number of trees (precomputed: see available_tree_budgets): sites, trees per zone and expected local cooling. Decision support for ground review only.",
+                 "Fetching the planting plan", PlanArgs, planting_plan,
+                 lambda _: {"type": "object", "properties": {"trees": {"type": "integer", "description": "Number of trees, e.g. 50, 100, 200, 500 or 1000."}}}),
+        ToolSpec("get_project_methodology", "Search allowlisted GreenPulse documentation (overview, method, datasets, limitations, roadmap) and map layer definitions.",
                  "Searching project documentation", MethodologyArgs, project_methodology,
                  lambda _: {"type": "object", "properties": {"query": {"type": "string", "description": "Short topic, e.g. 'NDBI', 'Landsat', 'limitations'."}}, "required": ["query"]}),
     ]

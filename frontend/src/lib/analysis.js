@@ -1,12 +1,7 @@
-/** Shared, deterministic helpers over the official priority rows and historical series. */
-import { FACTORS } from "./constants";
+/** Shared, deterministic helpers over the zone ranking rows and historical series. */
 import { formatNumber, percentChange, toNumber } from "./numbers";
 
-export function scoredZones(priority) {
-  return (priority || []).filter((zone) => zone?.score_status !== "insufficient_data" && toNumber(zone?.priority_score) !== null);
-}
-
-/** Lower-case a label for use mid-sentence while keeping acronyms ("NDVI decline", "PM stress"). */
+/** Lower-case a label for use mid-sentence while keeping acronyms ("NDVI change", "Summer heat" → "summer heat"). */
 export function inlineLabel(label) {
   const text = String(label || "");
   return /^[A-Z]{2}/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1);
@@ -15,23 +10,6 @@ export function inlineLabel(label) {
 export function zoneLabel(zone) {
   if (!zone) return "Unknown zone";
   return zone.zone_name || zone.zone_id || "Unknown zone";
-}
-
-/** Contributions sorted largest first (official weights already applied by the backend). */
-export function contributions(zone) {
-  return FACTORS.map((factor) => ({
-    ...factor,
-    score: toNumber(zone?.[factor.scoreField]),
-    contribution: toNumber(zone?.[factor.contributionField]),
-    input: toNumber(zone?.[factor.inputField]),
-  }));
-}
-
-export function topDrivers(zone, count = 2) {
-  return contributions(zone)
-    .filter((item) => item.contribution !== null && item.key !== "pm_stress")
-    .sort((a, b) => b.contribution - a.contribution)
-    .slice(0, count);
 }
 
 export const STABLE_THRESHOLDS = { ndvi: 0.01, green: 1 };

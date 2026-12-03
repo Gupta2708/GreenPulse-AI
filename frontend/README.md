@@ -26,10 +26,11 @@ The app calls the API at `http://127.0.0.1:8000` by default; set `VITE_API_BASE_
 | Path | Contents |
 |---|---|
 | `src/App.jsx` | Hash routing, selection state, comparison and scenario state, exports |
-| `src/hooks/useDashboardData.js` | Independent source loading, atomic refresh of PM context + ranking, stale-response protection, background refresh scheduling |
+| `src/hooks/useDashboardData.js` | Independent source loading, modelled air-quality refresh (context only; never changes the priority), stale-response protection, background refresh scheduling |
+| `src/hooks/usePlan.js` | Loads the precomputed planting plan for the chosen number of trees (`/api/plan`) |
 | `src/context/` | Theme (light/dark/system, persisted), preferences (motion, background refresh, map scroll zoom, AI Copilot on/off) and the Copilot conversation (`CopilotContext.jsx`, in memory only) |
-| `src/lib/` | Null-safe number/time formatting, scenario maths, insights, rule-based assistant, comparison text, CSV export, Copilot page context (`copilot.js`) and the text-only Markdown renderer (`markdown.jsx`) |
-| `src/components/` | Views (overview, map, trends, air-quality, comparison, scenario, insights, report), the Copilot launcher and lazily loaded panel (`copilot/`), and shared UI |
+| `src/lib/` | Null-safe number/time formatting, the four criteria and AHP weights (`constants.js`), criterion points (`priority.js`), Scenario Lab re-weighting with Spearman and top-40 overlap (`scenario.js`), insights, the rule-based Guided Insights assistant, comparison text, zone/cell/plan CSV export, Copilot page context (`copilot.js`) and the text-only Markdown renderer (`markdown.jsx`) |
+| `src/components/` | Views (overview, map, trends, air-quality, comparison, scenario with the planting panel, models & validation, insights, report), the Copilot launcher and lazily loaded panel (`copilot/`), and shared UI |
 | `e2e/` | Playwright tests (`copilot.spec.js` mocks only the Copilot endpoints) |
 
 ## AI Copilot

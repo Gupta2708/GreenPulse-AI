@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import Copilot from "./components/copilot/Copilot";
 import AppShell from "./components/layout/AppShell";
 import { ErrorBoundary, Skeleton } from "./components/common/Primitives";
-import { LAYER_CONFIGS } from "./components/map/layerConfig";
+import { buildLayerConfigs, DEFAULT_LAYER, LAYER_CONFIGS } from "./components/map/layerConfig";
 import OverviewView from "./components/overview/OverviewView";
 import SettingsDialog from "./components/settings/SettingsDialog";
 import ProductTour from "./components/tour/ProductTour";
@@ -10,11 +10,14 @@ import { CopilotProvider } from "./context/CopilotContext";
 import { usePreferences } from "./context/PreferencesContext";
 import { useDashboardData } from "./hooks/useDashboardData";
 import { useHashRoute } from "./hooks/useHashRoute";
+import { usePlan } from "./hooks/usePlan";
 import { useNow, useOnlineStatus } from "./hooks/useUtilities";
-import { officialWeights } from "./lib/constants";
-import { downloadPriorityCsv, downloadSnapshot } from "./lib/exports";
+import { CRITERIA, engineWeights } from "./lib/constants";
+import { downloadCellPriorityCsv, downloadPlanCsv, downloadSnapshot, downloadZoneRankingCsv } from "./lib/exports";
 import { describeAirQuality } from "./lib/freshness";
 import { buildInsights } from "./lib/insights";
+import { applyPlan } from "./lib/ml";
+import { flattenZone } from "./lib/priority";
 import { weightsToPercent } from "./lib/scenario";
 
 const SpatialExplorer = lazy(() => import("./components/map/SpatialExplorer"));
@@ -22,8 +25,12 @@ const TrendsView = lazy(() => import("./components/trends/TrendsView"));
 const AirQualityView = lazy(() => import("./components/air-quality/AirQualityView"));
 const ComparisonView = lazy(() => import("./components/comparison/ComparisonView"));
 const ScenarioLab = lazy(() => import("./components/scenario/ScenarioLab"));
+const ModelsView = lazy(() => import("./components/models/ModelsView"));
 const InsightsView = lazy(() => import("./components/insights/InsightsView"));
 const ReportView = lazy(() => import("./components/report/ReportView"));
+
+const EQUAL_WEIGHTS = Object.fromEntries(CRITERIA.map((criterion) => [criterion.key, 25]));
+const NO_ZONES = [];
 
 function ViewFallback() {
   return (
@@ -43,10 +50,11 @@ export default function App() {
   const now = useNow(30000);
 
   const [selection, setSelection] = useState(() => ({ zoneId: params.zone || null, cellId: params.cell || null, origin: "url", nonce: 0 }));
-  const [activeLayer, setActiveLayer] = useState(() => (LAYER_CONFIGS[params.layer] ? params.layer : "priority"));
+  const [activeLayer, setActiveLayer] = useState(() => (LAYER_CONFIGS[params.layer] ? params.layer : DEFAULT_LAYER));
   const [opacity, setOpacity] = useState(0.75);
   const [compareSelection, setCompareIds] = useState(null);
   const [scenarioWeights, setScenarioWeights] = useState(null);
+  const [planBudget, setPlanBudget] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tourStep, setTourStep] = useState(null);
   const [seenRevision, setSeenRevision] = useState(route.revision);
@@ -66,25 +74,39 @@ export default function App() {
   }
 
   const { dashboard, live, cells, landsat, zones } = state;
-  const priority = live.priority;
+  const engine = dashboard.engine;
   const environment = live.environment;
   const loading = dashboard.status === "loading";
+  // The decision engine's zone ranking (rank 1 first), with each zone's indicators at the top level.
+  const ranking = useMemo(() => (engine?.zones ? engine.zones.map(flattenZone) : NO_ZONES), [engine]);
   const cellFeatures = useMemo(() => cells.data?.geojson?.features || [], [cells.data]);
-  const priorityByZone = useMemo(() => new Map(priority.map((zone) => [String(zone.zone_id), zone])), [priority]);
-  const insights = useMemo(() => buildInsights(priority, cellFeatures), [priority, cellFeatures]);
+  const priorityByZone = useMemo(() => new Map(ranking.map((zone) => [String(zone.zone_id), zone])), [ranking]);
+  const zoneNames = useMemo(() => new Map(ranking.map((zone) => [String(zone.zone_id), zone.zone_name || String(zone.zone_id)])), [ranking]);
+  const insights = useMemo(() => buildInsights(ranking, cellFeatures), [ranking, cellFeatures]);
   const freshness = useMemo(() => describeAirQuality(environment, { refreshError: live.error, now }), [environment, live.error, now]);
-  const official = officialWeights(dashboard.scoring);
-  const weights = scenarioWeights ?? weightsToPercent(official);
+  const official = engineWeights(engine);
+  const weights = scenarioWeights ?? (official ? weightsToPercent(official) : EQUAL_WEIGHTS);
+  const layerConfigs = useMemo(() => buildLayerConfigs(engine?.cluster_labels), [engine]);
+  const scoredCount = cells.data?.scored_count ?? engine?.method?.cells_scored ?? null;
 
-  const selectedZone = priorityByZone.get(String(selection.zoneId)) || priority.find((zone) => zone.rank === 1) || priority[0] || null;
+  // The planting plan shown in Scenario Lab and on the map's plan layer (precomputed per budget).
+  const planBudgets = engine?.plan?.available_budgets || [];
+  const activeBudget = planBudget ?? engine?.plan?.default_budget ?? null;
+  const planState = usePlan(engine?.available ? activeBudget : null);
+  const cellGeojson = useMemo(
+    () => (planState.plan ? applyPlan(cells.data?.geojson, planState.plan.sites) : cells.data?.geojson || null),
+    [cells.data, planState.plan]
+  );
+
+  const selectedZone = priorityByZone.get(String(selection.zoneId)) || ranking[0] || null;
   const selectedCell = useMemo(
-    () => (selection.cellId ? cellFeatures.find((feature) => String(feature.properties?.cell_id) === String(selection.cellId))?.properties || null : null),
-    [cellFeatures, selection.cellId]
+    () => (selection.cellId ? cellGeojson?.features?.find((feature) => String(feature.properties?.cell_id) === String(selection.cellId))?.properties || null : null),
+    [cellGeojson, selection.cellId]
   );
 
   // Until the user picks zones, compare the two highest-ranked zones.
   // Ignore IDs that are no longer in the ranking (e.g. after a data reload).
-  const compareIds = (compareSelection ?? priority.slice(0, 2).map((zone) => String(zone.zone_id))).filter((id) => priorityByZone.has(id));
+  const compareIds = (compareSelection ?? ranking.slice(0, 2).map((zone) => String(zone.zone_id))).filter((id) => priorityByZone.has(id));
 
   // Keep shareable map deep links in sync without adding history entries.
   useEffect(() => {
@@ -116,10 +138,9 @@ export default function App() {
     (zoneId, cellId) => {
       if (cellId) {
         selectCell(cellId, zoneId, "external");
-        if (LAYER_CONFIGS[activeLayer]?.source !== "cell") setActiveLayer("plantable");
+        if (LAYER_CONFIGS[activeLayer]?.source !== "cell") setActiveLayer(DEFAULT_LAYER);
       } else {
         selectZone(zoneId, "external");
-        if (LAYER_CONFIGS[activeLayer]?.source !== "zone") setActiveLayer("priority");
       }
       navigate("map");
     },
@@ -142,31 +163,37 @@ export default function App() {
     [selection]
   );
 
+  const showPlanOnMap = useCallback(() => {
+    setActiveLayer("plan");
+    navigate("map");
+  }, [navigate]);
+
   const exportContext = {
     summary: dashboard.summary,
-    priority,
+    ranking,
+    engine,
+    cells: cellFeatures,
     environment,
-    scoring: dashboard.scoring,
     datasets: dashboard.datasets,
     spatial: dashboard.spatial,
     landsatMeta: landsat.metadata,
     notes: dashboard.notes,
-    dataIssues: dashboard.dataIssues,
   };
+  const exportZones = () => downloadZoneRankingCsv(exportContext);
+  const exportCells = () => downloadCellPriorityCsv(exportContext);
+  const exportPlan = () => downloadPlanCsv(planState.plan);
   const exportActions = [
-    { id: "ranking", label: "Priority ranking", description: "CSV with scores, components and sources", disabled: !priority.length, onSelect: () => downloadPriorityCsv(exportContext) },
+    { id: "ranking", label: "Zone ranking", description: "CSV with zone priority, criteria and weights", disabled: !ranking.length, onSelect: exportZones },
+    { id: "cells", label: "Cell priority", description: "CSV of the scored 50 m cells", disabled: !scoredCount, onSelect: exportCells },
+    { id: "plan", label: "Planting plan", description: `CSV of the ${activeBudget ?? ""}-tree plan`, disabled: !planState.plan, onSelect: exportPlan },
     { id: "snapshot", label: "Analysis snapshot", description: "JSON of the current loaded analysis", disabled: loading, onSelect: () => downloadSnapshot(exportContext) },
-    { id: "report", label: "Printable report", description: "Print-friendly summary page", disabled: !priority.length, onSelect: () => navigate("report") },
+    { id: "report", label: "Printable report", description: "Print-friendly summary page", disabled: !ranking.length, onSelect: () => navigate("report") },
   ];
 
-  const assistantContext = useMemo(
-    () => ({ priority, scoring: dashboard.scoring, environment, cells: cellFeatures }),
-    [priority, dashboard.scoring, environment, cellFeatures]
-  );
+  const assistantContext = useMemo(() => ({ ranking, engine, environment, cells: cellFeatures }), [ranking, engine, environment, cellFeatures]);
 
   // What the AI Copilot may describe as the user's current view. IDs only; the backend validates
   // them and recomputes every number itself.
-  const zoneNames = useMemo(() => new Map(priority.map((zone) => [String(zone.zone_id), zone.zone_name || String(zone.zone_id)])), [priority]);
   const copilotAppContext = {
     view,
     activeLayer,
@@ -180,7 +207,6 @@ export default function App() {
 
   const startTour = () => {
     setSelection((current) => ({ ...current, cellId: null, origin: "panel" }));
-    if (LAYER_CONFIGS[activeLayer]?.source !== "zone") setActiveLayer("priority");
     setTourStep(0);
   };
   const closeTour = useCallback(() => {
@@ -190,11 +216,11 @@ export default function App() {
 
   // Announced politely to screen readers; empty until the user (or the scheduler) refreshes.
   const announcement = live.refreshing
-    ? "Updating modelled air quality and the official ranking."
+    ? "Updating modelled air quality."
     : live.error
       ? `Refresh failed. ${live.error} Previously loaded values remain visible.`
       : live.lastAttemptAt && live.lastSuccessAt >= live.lastAttemptAt
-        ? `Air quality and ranking updated. PM data: ${freshness.label}.`
+        ? `Air quality updated. PM data: ${freshness.label}.`
         : "";
 
   const sentinel = dashboard.datasets?.sentinel2_zone_history;
@@ -207,10 +233,16 @@ export default function App() {
     case "map":
       content = (
         <SpatialExplorer
-          priority={priority}
+          ranking={ranking}
           priorityByZone={priorityByZone}
           zones={zones}
           cells={cells}
+          cellGeojson={cellGeojson}
+          layerConfigs={layerConfigs}
+          weights={official}
+          clusterLabels={engine?.cluster_labels}
+          scoredCount={scoredCount}
+          planBudget={activeBudget}
           activeLayer={activeLayer}
           onLayerChange={changeLayer}
           opacity={opacity}
@@ -221,9 +253,8 @@ export default function App() {
           onSelectZone={selectZone}
           onSelectCell={selectCell}
           onViewCellHistory={() => navigate("trends", { unit: "cell" })}
-          scoring={dashboard.scoring}
-          freshnessLabel={freshness.label}
-          onExportRanking={() => downloadPriorityCsv(exportContext)}
+          onExportRanking={exportZones}
+          onExportCells={exportCells}
         />
       );
       break;
@@ -233,7 +264,7 @@ export default function App() {
           zoneHistory={dashboard.historical}
           landsat={landsat}
           cells={cells}
-          priority={priority}
+          ranking={ranking}
           selectedZoneId={selectedZone?.zone_id}
           selectedCellId={selectedCell?.cell_id}
           initialUnit={params.unit}
@@ -252,30 +283,48 @@ export default function App() {
           refreshError={live.error}
           online={online}
           onRefresh={() => refresh(true)}
-          scoring={dashboard.scoring}
         />
       );
       break;
     case "compare":
-      content = <ComparisonView priority={priority} compareIds={compareIds} onCompareChange={setCompareIds} zoneHistory={dashboard.historical} onFocusZone={openZone} />;
+      content = <ComparisonView ranking={ranking} weights={official} compareIds={compareIds} onCompareChange={setCompareIds} zoneHistory={dashboard.historical} onFocusZone={openZone} />;
       break;
     case "scenario":
-      content = <ScenarioLab priority={priority} scoring={dashboard.scoring} weights={weights} onWeightsChange={setScenarioWeights} />;
+      content = (
+        <ScenarioLab
+          cellFeatures={cellFeatures}
+          officialWeights={official}
+          method={engine?.method}
+          weights={weights}
+          onWeightsChange={setScenarioWeights}
+          planBudgets={planBudgets}
+          planBudget={activeBudget}
+          onPlanBudgetChange={setPlanBudget}
+          planState={planState}
+          zoneNames={zoneNames}
+          onShowPlanOnMap={showPlanOnMap}
+          onOpenCell={openZone}
+        />
+      );
+      break;
+    case "models":
+      content = <ModelsView method={engine?.method} />;
       break;
     case "insights":
       content = (
         <InsightsView
           insights={insights}
           assistantContext={assistantContext}
-          scoring={dashboard.scoring}
+          engine={engine}
           datasets={dashboard.datasets}
           landsatMeta={landsat.metadata}
           spatial={dashboard.spatial}
           notes={dashboard.notes}
-          dataIssues={dashboard.dataIssues}
           loading={loading}
           onOpenZone={openZone}
-          onExportRanking={() => downloadPriorityCsv(exportContext)}
+          onExportRanking={exportZones}
+          onExportCells={exportCells}
+          onExportPlan={exportPlan}
           onExportSnapshot={() => downloadSnapshot(exportContext)}
           onNavigate={navigate}
         />
@@ -285,10 +334,10 @@ export default function App() {
       content = (
         <ReportView
           summary={dashboard.summary}
-          priority={priority}
+          ranking={ranking}
+          engine={engine}
           environment={environment}
           freshness={freshness}
-          scoring={dashboard.scoring}
           datasets={dashboard.datasets}
           spatial={dashboard.spatial}
           zoneHistory={dashboard.historical}
@@ -300,7 +349,8 @@ export default function App() {
       content = (
         <OverviewView
           summary={dashboard.summary}
-          priority={priority}
+          ranking={ranking}
+          engine={engine}
           spatial={dashboard.spatial}
           datasets={dashboard.datasets}
           landsatMeta={landsat.metadata}

@@ -1,0 +1,46 @@
+{
+  "_readme": "Editable settings for the M8 decision engine. Change values here, then re-run `python -m ml run`. No code changes needed.",
+
+  "criteria": {
+    "heat": "Mean summer (Apr-Jun) land surface temperature 2014-2025, Landsat (higher = more need)",
+    "vegetation_deficit": "1 - mean Sentinel-2 NDVI 2018-2025 (higher = less green = more need)",
+    "confirmed_decline": "NDVI loss rate, counted only where the monthly seasonal-Kendall test is significant AND the annual Sen slope is also negative",
+    "built_up": "Normalised Difference Built-up Index (NDBI) 2025 (higher = more paved/roofed)"
+  },
+
+  "ahp": {
+    "source": "DRAFT by the project team. Replace with the mentor's judgements (see docs/2026-11-29-ahp-judgement-form.md).",
+    "scale": "Saaty 1-9: 1 = equally important, 3 = moderately more, 5 = strongly more, 7 = very strongly more, 9 = extremely more. Use 1/3, 1/5 ... when the second criterion is more important.",
+    "judgements": {
+      "heat vs vegetation_deficit": 1,
+      "heat vs confirmed_decline": 2,
+      "heat vs built_up": 3,
+      "vegetation_deficit vs confirmed_decline": 2,
+      "vegetation_deficit vs built_up": 3,
+      "confirmed_decline vs built_up": 2
+    }
+  },
+
+  "sensitivity": {
+    "monte_carlo_runs": 2000,
+    "dirichlet_concentration": 50,
+    "top_k_cells": 40
+  },
+
+  "planting": {
+    "tree_budget": 200,
+    "tree_budget_curve": [50, 100, 200, 500, 1000],
+    "min_trees_per_site": 10,
+    "max_zone_share_of_trees": 0.40,
+    "canopy_m2_per_tree": 25,
+    "canopy_ndvi": 0.65,
+    "_capacity_note": "Used until the land-cover classifier (M5) exists: at most this share of a cell can receive new canopy, and cells already this green are skipped.",
+    "fallback_max_new_canopy_share": 0.10,
+    "skip_if_mean_ndvi_at_least": 0.55,
+    "landcover_usable_share_of_grass_and_bare": 0.5,
+    "fallback_cooling_c_per_ndvi_unit": -3.69,
+    "objective": "priority_weighted_cooling",
+    "milp_time_limit_s": 60,
+    "random_baseline_runs": 200
+  }
+}

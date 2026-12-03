@@ -12,7 +12,8 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from ..scoring import FACTORS, zone_key
+from .. import engine
+from ..data_loader import zone_key
 from .methodology import LAYER_INFO, PAGE_LABELS
 from .tools import AnalysisSnapshot
 
@@ -22,7 +23,7 @@ AIR_QUALITY_RANGES = {24, 48, 168}
 TREND_DATASETS = {"sentinel": "Sentinel-2 seasonal composite", "landsat": "Landsat annual composite (secondary context)"}
 TREND_UNITS = {"zone", "cell"}
 TREND_METRICS = {"ndvi": "NDVI", "green": "green cover"}
-FACTOR_LABELS = {factor["key"]: factor["label"] for factor in FACTORS}
+FACTOR_LABELS = {criterion["key"]: criterion["label"] for criterion in engine.CRITERIA}
 
 ShortId = Annotated[str, StringConstraints(max_length=40)]
 
@@ -101,7 +102,7 @@ class ValidatedContext:
         if self.scenario_weights:
             weights = ", ".join(f"{FACTOR_LABELS[key]} {value:g}" for key, value in self.scenario_weights.items())
             lines.append(
-                f"- Scenario Lab weights (EXPERIMENTAL, user-adjusted, not the official method; raw 0-100 values, "
+                f"- Scenario Lab weights (HYPOTHETICAL, user-adjusted, not the official AHP weights; raw 0-100 values, "
                 f"normalised to 100% when used): {weights}. Use get_scenario_comparison to evaluate them."
             )
         if self.notes:
@@ -189,6 +190,6 @@ def validate_context(raw: ClientContext, snapshot: AnalysisSnapshot) -> Validate
             else:
                 notes.append(f"invalid scenario weight '{str(key)[:24]}'")
         if weights:
-            context.scenario_weights = {factor["key"]: weights.get(factor["key"], 0.0) for factor in FACTORS}
+            context.scenario_weights = {key: weights.get(key, 0.0) for key in engine.CRITERION_KEYS}
 
     return context

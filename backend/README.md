@@ -47,16 +47,16 @@ Tests copy the committed datasets into a temporary directory and mock the Open-M
 
 | Module | Responsibility |
 |---|---|
-| `config.py` | Paths, coordinates, official weights and thresholds, cache TTL, CORS origins |
+| `config.py` | Paths, coordinates, air-quality settings, cache TTL, CORS origins, Copilot limits |
 | `data_loader.py` | CSV loading with sanitised errors, JSON-safe values, atomic file writes |
-| `scoring.py` | Official priority score, validation, `insufficient_data` handling, methodology metadata |
+| `engine.py` | The decision engine as served: reads the saved M8 outputs in `data/ml/` (AHP weights, cell and zone priority, robustness, TOPSIS, planting plans), cached by file time; method metadata; never re-trains |
+| `ml_results.py`, `ml_routes.py` | Model cards, key findings, cell model outputs and figures (`/api/ml/*`) |
 | `external_apis.py` | Open-Meteo client, record validation, freshness states, last-good cache (always 168 h, cut off at its fetch time), 60 s back-off after a provider failure |
 | `spatial.py` | 50 m cell GeoJSON (geometry validated, cached by file mtime) and cell history |
-| `analysis.py` | The official ranking for a given air-quality payload (shared by the endpoints and the Copilot) |
 | `main.py` | REST endpoints, CORS, error handlers |
 | `ai/settings.py` | Copilot configuration from the environment and `.env` |
 | `ai/provider.py` | The only module that calls Gemini (`google-genai`, async) |
-| `ai/tools.py` | Ten read-only, allowlisted data tools and their validated arguments |
+| `ai/tools.py` | Thirteen read-only, allowlisted data tools and their validated arguments, backed by the engine |
 | `ai/context.py` | Validation of the page context sent by the browser |
 | `ai/prompts.py` | Server-owned system instructions, follow-up parsing, link stripping |
 | `ai/agent.py` | Function-calling loop: tool-call cap, deadline, one transient retry, response assembly |
@@ -68,4 +68,4 @@ Tests copy the committed datasets into a temporary directory and mock the Open-M
 
 ## Data
 
-Place CSV exports in `data/raw/`. Generated outputs go to `data/processed/` (git-ignored). See the root README for the dataset list and API reference.
+Place CSV exports in `data/raw/`. Model outputs live in `data/ml/` and are written only by the offline pipeline (`python -m ml run`, needs `requirements-ml.txt`). Runtime outputs go to `data/processed/` (git-ignored). An early rule-based prototype score was replaced by the AHP-weighted ML engine (Dec 2026). See the root README for the dataset list and API reference.

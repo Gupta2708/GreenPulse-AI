@@ -1,0 +1,39 @@
+{
+  "features_used": [
+    "ndvi_mean_2018_2025",
+    "s2_sen_slope",
+    "ndvi_residual_std",
+    "landsat_sen_slope"
+  ],
+  "features_dropped": [
+    {
+      "feature": "mean_ndbi",
+      "reason": "redundant with ndvi_mean_2018_2025 (r=-0.78)"
+    },
+    {
+      "feature": "mean_ndwi",
+      "reason": "redundant with ndvi_mean_2018_2025 (r=-0.81)"
+    }
+  ],
+  "cells_clustered": 403,
+  "selected_k": 2,
+  "selection_rule": "highest silhouette among k with min cluster share >= 0.05 and bootstrap ARI >= 0.75",
+  "selected_metrics": {
+    "k": 2,
+    "silhouette": 0.2997,
+    "davies_bouldin": 1.3669,
+    "calinski_harabasz": 165.333,
+    "inertia": 1141.4,
+    "min_cluster_share": 0.3251,
+    "stability_ari": 0.9617,
+    "gmm_bic": 3933.57,
+    "eligible": true
+  },
+  "kmeans_vs_gmm_ari": 0.299,
+  "clusters_vs_admin_zones_ari": 0.026,
+  "pca_explained_variance": [
+    0.451,
+    0.338
+  ],
+  "note": "Cluster descriptions are rule-based summaries of centroids; verify on imagery before naming."
+}

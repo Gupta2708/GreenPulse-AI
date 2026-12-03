@@ -7,7 +7,6 @@ import requests
 from app import config, external_apis
 from app.external_apis import (
     averaging_window,
-    calculate_aqi_stress_score,
     get_environment_data,
     parse_local_time,
     sanitize_records,
@@ -75,20 +74,25 @@ def test_averaging_uses_latest_24_complete_historical_records():
     assert window["complete"] is True
     assert window["pm2_5"] == 30.0 and window["pm10"] == 50.0
     assert window["window_end"] == "2026-10-27T15:00"
-    assert calculate_aqi_stress_score(raw, NOW) == 50.0
 
 
-def test_stress_falls_back_to_60_without_data():
-    assert calculate_aqi_stress_score([], NOW) == 60.0
-    assert calculate_aqi_stress_score([hourly("2026-10-27T10:00", None, 40)], NOW) == 60.0
+def test_averages_are_empty_without_complete_records():
+    history, _ = sanitize_records([hourly("2026-10-27T10:00", None, 40)], NOW)
+    assert averaging_window(history)["pm2_5"] is None
+    assert averaging_window([])["record_count"] == 0
+
+
+def test_environment_payload_has_no_priority_stress_fields(data_dirs, provider):
+    result = get_environment_data(now=NOW)
+    assert not {"stress_score", "stress_components", "pm_stress_source"} & result.keys()
 
 
 def test_live_then_cached_then_forced_refresh(data_dirs, provider):
     first = get_environment_data(now=NOW)
     assert first["freshness"] == "live"
     assert first["served_from_cache"] is False
-    assert first["pm_stress_source"] == "modelled"
-    assert first["stress_score"] == 50.0
+    assert first["has_modelled_values"] is True
+    assert first["averages_24h"]["pm2_5"] == 30.0 and first["averages_24h"]["pm10"] == 50.0
     assert first["data_quality"]["forecast_records_excluded"] == 1
     assert provider["calls"] == 1
 
@@ -113,7 +117,7 @@ def test_provider_failure_with_recent_cache_stays_cached(data_dirs, provider):
     result = get_environment_data(force_refresh=True, now=NOW + timedelta(minutes=2))
     assert result["freshness"] == "cached"
     assert result["provider_status"] == {"ok": False, "error": "timeout", "message": "The air-quality provider did not respond in time."}
-    assert result["pm_stress_source"] == "modelled"
+    assert result["has_modelled_values"] is True
 
 
 def test_provider_failure_with_old_cache_is_stale(data_dirs, provider):
@@ -125,15 +129,14 @@ def test_provider_failure_with_old_cache_is_stale(data_dirs, provider):
     assert result["served_from_cache"] is True
     assert result["provider_status"]["error"] == "network"
     assert result["cache_age_seconds"] == 3 * 3600
-    assert result["stress_score"] == 50.0
+    assert result["averages_24h"]["pm10"] == 50.0
 
 
 def test_no_cache_and_provider_down_is_unavailable_with_fallback(data_dirs, provider):
     provider["fail"]()
     result = get_environment_data(now=NOW)
     assert result["freshness"] == "unavailable"
-    assert result["stress_score"] == 60.0
-    assert result["pm_stress_source"] == "fallback"
+    assert result["has_modelled_values"] is False
     assert result["records"] == []
     assert result["current"]["pm2_5"] is None
 
@@ -168,7 +171,7 @@ def test_all_invalid_values_do_not_replace_good_cache(data_dirs, provider):
     result = get_environment_data(now=NOW + timedelta(minutes=20))
     assert result["provider_status"]["error"] == "empty"
     assert result["freshness"] == "stale"
-    assert result["stress_score"] == 50.0
+    assert result["averages_24h"]["pm10"] == 50.0
 
 
 def test_corrupt_cache_file_is_ignored(data_dirs, provider):
@@ -245,8 +248,7 @@ def test_provider_with_only_null_values_is_unavailable_not_zero(data_dirs, provi
     provider["set_payload"](payload)
     result = get_environment_data(now=NOW)
     assert result["freshness"] == "unavailable"
-    assert result["pm_stress_source"] == "fallback"
-    assert result["stress_score"] == 60.0
+    assert result["has_modelled_values"] is False
     assert result["averages_24h"]["pm2_5"] is None
 
 
@@ -304,7 +306,7 @@ def test_single_pollutant_response_does_not_replace_a_good_cache(data_dirs, prov
     result = get_environment_data(now=NOW + timedelta(minutes=20))
     assert result["provider_status"]["error"] == "empty"
     assert result["freshness"] == "stale"
-    assert result["pm_stress_source"] == "modelled" and result["stress_score"] == 50.0
+    assert result["has_modelled_values"] is True and result["averages_24h"]["pm10"] == 50.0
     cache = json.loads(config.PROCESSED_OPEN_METEO_CACHE_FILE.read_text(encoding="utf-8"))
     assert cache["records"][0]["pm10"] == 50.0
 

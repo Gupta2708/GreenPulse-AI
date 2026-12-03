@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const VIEWS = ["overview", "map", "trends", "air-quality", "compare", "scenario", "insights", "report"];
+const VIEWS = ["overview", "map", "trends", "air-quality", "compare", "scenario", "models", "insights", "report"];
 
 for (const theme of ["light", "dark"]) {
   test(`no WCAG A/AA violations in ${theme} theme`, async ({ page }) => {
@@ -65,20 +65,19 @@ test("no WCAG A/AA violations in overlays, edge states and phone layouts", async
     await page.getByRole("button", { name: "Skip tour" }).click();
 
     await page.goto("/#/scenario");
-    await page.getByRole("button", { name: "Equal weights" }).click();
-    for (const name of ["Low green cover", "NDVI decline", "Built-up pressure", "Tree gap"]) {
+    for (const name of ["Summer heat", "Vegetation deficit", "Confirmed decline"]) {
       const input = page.getByRole("spinbutton", { name: `${name} raw weight` });
       await input.fill("0");
       await input.press("Enter");
     }
-    await expect(page.getByText("Every zone has the same scenario score, so this weighting cannot distinguish zones.")).toBeVisible();
-    problems.push(...(await scan(`${theme} scenario all tied`)));
-    const pm = page.getByRole("spinbutton", { name: "Regional PM stress raw weight" });
-    await pm.fill("0");
-    await pm.press("Enter");
+    await expect(page.getByText(/of the official top 40 cells stay in the top 40/)).toBeVisible();
+    problems.push(...(await scan(`${theme} scenario single criterion`)));
+    const builtUp = page.getByRole("spinbutton", { name: "Built-up raw weight" });
+    await builtUp.fill("0");
+    await builtUp.press("Enter");
     await expect(page.getByText("No valid scenario")).toBeVisible();
     problems.push(...(await scan(`${theme} scenario invalid`)));
-    await page.getByRole("button", { name: "Reset to official weights" }).click();
+    await page.getByRole("button", { name: "Reset to official AHP weights" }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const view of ["overview", "map", "scenario"]) {

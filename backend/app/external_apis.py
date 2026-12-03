@@ -5,7 +5,9 @@ Freshness values returned to clients:
 * ``live``        - fetched from the provider during this request.
 * ``cached``      - served from the local cache, fetched less than the TTL ago.
 * ``stale``       - the provider failed; an older last-good response is shown.
-* ``unavailable`` - no usable modelled data; scoring uses the documented fallback.
+* ``unavailable`` - no usable modelled data.
+
+Modelled PM is regional context only; it does not feed the priority ranking.
 
 Provider timestamps are naive local times in Asia/Kolkata (UTC+05:30).
 """
@@ -22,7 +24,6 @@ import requests
 
 from . import config
 from .data_loader import atomic_write_text, write_csv
-from .scoring import pm_stress_components
 
 logger = logging.getLogger("greenpulse.air_quality")
 
@@ -187,14 +188,6 @@ def averaging_window(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def calculate_aqi_stress_score(records: list[dict[str, Any]], now: datetime | None = None) -> float:
-    """PM stress from the most recent complete hourly records (fallback 60 if none)."""
-    history, _ = sanitize_records(records, now or utc_now())
-    averages = averaging_window(history)
-    stress = pm_stress_components(averages["pm2_5"], averages["pm10"])["stress_score"]
-    return config.DEFAULT_AQI_STRESS_SCORE if stress is None else stress
-
-
 def _current_values(current: Any, history: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     if isinstance(current, dict):
         moment = parse_local_time(current.get("time"))
@@ -230,8 +223,7 @@ def build_environment_response(
     history, quality = sanitize_records(provider_data.get("records"), cutoff)
     current = _current_values(provider_data.get("current"), history, cutoff)
     averages = averaging_window(history)
-    components = pm_stress_components(averages["pm2_5"], averages["pm10"])
-    modelled = components["stress_score"] is not None
+    modelled = averages["pm2_5"] is not None and averages["pm10"] is not None
     if not modelled and freshness != "unavailable" and not history:
         freshness = "unavailable"
 
@@ -250,11 +242,9 @@ def build_environment_response(
         notes.append("The provider is unavailable; the last good modelled response is shown.")
     else:
         notes.append("No usable modelled PM data is available.")
-    if not modelled:
-        notes.append(f"Scoring uses the documented fallback PM stress of {config.DEFAULT_AQI_STRESS_SCORE:g}.")
-    elif averages["record_count"] < config.PM_AVERAGING_RECORDS:
+    if modelled and averages["record_count"] < config.PM_AVERAGING_RECORDS:
         notes.append(f"Only {averages['record_count']} complete hourly records were available for averaging.")
-    elif not averages["complete"]:
+    elif modelled and not averages["complete"]:
         notes.append(f"The latest {averages['record_count']} complete hourly records span {averages['span_hours']} hours because of missing hours.")
     notes.extend(extra_notes or [])
 
@@ -276,9 +266,7 @@ def build_environment_response(
         "location": {"latitude": config.THAPAR_LATITUDE, "longitude": config.THAPAR_LONGITUDE},
         "current": current,
         "averages_24h": averages,
-        "stress_score": components["stress_score"] if modelled else config.DEFAULT_AQI_STRESS_SCORE,
-        "stress_components": {"pm25_score": components["pm25_score"], "pm10_score": components["pm10_score"]},
-        "pm_stress_source": "modelled" if modelled else "fallback",
+        "has_modelled_values": modelled,
         "records": history[-history_hours:],
         "data_quality": quality,
         "provider_status": {
@@ -518,10 +506,3 @@ def get_environment_data(
 
 def get_recent_open_meteo(start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
     return get_environment_data(start_date=start_date, end_date=end_date)
-
-
-def pm_stress_for_scoring(environment: dict[str, Any] | None) -> tuple[float | None, str]:
-    """Return the PM stress value the official ranking should use, plus its source."""
-    if isinstance(environment, dict) and environment.get("pm_stress_source") == "modelled":
-        return environment.get("stress_score"), "modelled"
-    return None, "fallback"

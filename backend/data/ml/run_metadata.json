@@ -1,0 +1,66 @@
+{
+  "pipeline": "greenpulse-ml-phase2",
+  "modules": [
+    "M0 audit",
+    "M1 trends",
+    "M2 clustering",
+    "M3 anomalies",
+    "M4 forecast",
+    "M5 land cover (done)",
+    "M6 heat island (done)",
+    "M1b monthly trends (done)",
+    "M8 decision + planting optimiser (done)"
+  ],
+  "run_at_utc": "2026-12-03T17:14:59+00:00",
+  "seed": 42,
+  "dataset_sha256": {
+    "master": "3026b0763f71b80d7aa38047d817aa3759e43cd8743c081f5054b73a932dae68",
+    "sentinel2": "fd5ec67cc3ed1a4b6dd425803290d593e3dd2dd4791b91ddfedb0476051f88ab",
+    "landsat": "a7e78e8232dcbff41708f4f920690772a7a20cc075fbd1ce651c7619e4328d0b",
+    "decision_config": "15b693655d3b90b0bd713b6480316b875d216054dd5791b93edb6d65fa7b3de7"
+  },
+  "versions": {
+    "python": "3.13.18",
+    "pandas": "2.2.3",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.6.1",
+    "scipy": "1.16.3"
+  },
+  "settings": {
+    "SEED": 42,
+    "MIN_CELL_AREA_M2": 1000.0,
+    "LANDSAT_MIN_VALID_FRACTION": 0.5,
+    "CAMPUS_SHIFT_FACTOR": 2.0,
+    "REDUNDANT_CORRELATION": 0.85,
+    "DEGENERATE_SHARE": 0.8,
+    "TREND_ALPHA": 0.05,
+    "ENDPOINT_DECLINE_THRESHOLD": -0.1,
+    "MIN_YEARS_FOR_TREND": 6,
+    "CLUSTER_K_RANGE": [
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "CLUSTER_N_INIT": 20,
+    "CLUSTER_STABILITY_RUNS": 30,
+    "CLUSTER_STABILITY_SAMPLE": 0.8,
+    "CLUSTER_MIN_SIZE_SHARE": 0.05,
+    "CLUSTER_MIN_STABILITY_ARI": 0.75,
+    "CLUSTER_REDUNDANT_CORRELATION": 0.75,
+    "CLUSTER_FEATURE_CANDIDATES": [
+      "ndvi_mean_2018_2025",
+      "s2_sen_slope",
+      "ndvi_residual_std",
+      "landsat_sen_slope",
+      "mean_ndbi",
+      "mean_ndwi"
+    ],
+    "ANOMALY_CONTAMINATION": 0.05,
+    "ANOMALY_N_ESTIMATORS": 300,
+    "ANOMALY_SHORTLIST": 20,
+    "ANOMALY_STABILITY_RUNS": 10,
+    "ANOMALY_DRIVER_Z": 2.0
+  }
+}

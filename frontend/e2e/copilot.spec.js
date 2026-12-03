@@ -42,30 +42,35 @@ function answer(text, extra = {}) {
   };
 }
 
-/** Builds mocked Copilot answers from the real official ranking served by the backend. */
-function rankingAnswer(priority) {
-  const top = priority[0];
-  return answer(`**${top.zone_name}** (${top.zone_id}) has the highest official priority at ${top.priority_score.toFixed(2)} (${top.priority_class}).`, {
-    evidence: [{ id: "official-ranking", label: "Official priority ranking", source: "GreenPulse rule-based score, zone level", detail: `PM stress ${top.pm_stress_score}`, as_of: null }],
-    facts: [{ label: `Top priority · ${top.zone_id}`, value: top.priority_score.toFixed(2), unit: "/100", detail: `${top.zone_name} · ${top.priority_class}`, source: "Official score" }],
+/** Builds mocked Copilot answers from the real decision-engine zone ranking served by the backend. */
+function rankingAnswer(zones) {
+  const top = zones[0];
+  return answer(`**${top.zone_name}** (${top.zone_id}) has the highest priority at ${top.mean_priority.toFixed(2)}, with ${top.top_k_cells} cells in the top 40.`, {
+    evidence: [{ id: "priority-ranking", label: "Priority ranking (decision engine)", source: "Decision engine (AHP), zone mean of cell priorities", detail: "AHP weights, consistency ratio 0.0038", as_of: null }],
+    facts: [{ label: `Top priority · ${top.zone_id}`, value: top.mean_priority.toFixed(2), unit: "/100", detail: `${top.zone_name} · rank ${top.rank}`, source: "Decision engine" }],
     visual: {
       type: "table",
-      title: "Official priority ranking",
-      columns: ["Rank", "Zone", "Score", "Class"],
-      rows: priority.map((zone) => [String(zone.rank), `${zone.zone_id} · ${zone.zone_name}`, zone.priority_score.toFixed(2), zone.priority_class]),
-      source: "Official rule-based score",
+      title: "Zone priority ranking",
+      columns: ["Rank", "Zone", "Priority", "Top-40 cells"],
+      rows: zones.map((zone) => [String(zone.rank), `${zone.zone_id} · ${zone.zone_name}`, zone.mean_priority.toFixed(2), String(zone.top_k_cells)]),
+      source: "Decision engine (AHP)",
     },
-    follow_ups: [`Why is ${top.zone_id} ranked highest?`, "How does the priority score work?"],
-    tools_used: [{ name: "get_zone_rankings", label: "Fetching the official zone ranking", status: "ok", detail: null }],
+    follow_ups: [`Why is ${top.zone_id} ranked highest?`, "How is the priority calculated?"],
+    tools_used: [{ name: "get_zone_rankings", label: "Fetching the zone ranking", status: "ok", detail: null }],
     verification: { status: "verified", checked: 1, unverified: [] },
   });
+}
+
+/** The live zone ranking from the API. */
+async function fetchZones(request) {
+  return (await (await request.get(`${API}/api/priority/zones`)).json()).zones;
 }
 
 async function installCopilotMocks(page, priority, { delayed = new Set() } = {}) {
   const requests = [];
   await page.route(`${API}/api/ai/status*`, (route) => route.fulfill({ json: STATUS }));
   await page.route(`${API}/api/ai/chat/*/progress`, (route) =>
-    route.fulfill({ json: { stage: "tool", label: "Fetching the official zone ranking", steps: [{ tool: "get_zone_rankings", label: "Fetching the official zone ranking", status: "running" }], done: false } })
+    route.fulfill({ json: { stage: "tool", label: "Fetching the zone ranking", steps: [{ tool: "get_zone_rankings", label: "Fetching the zone ranking", status: "running" }], done: false } })
   );
   await page.route(`${API}/api/ai/chat/*/cancel`, (route) => route.fulfill({ json: { cancelled: true } }));
   await page.route(`${API}/api/ai/chat`, async (route) => {
@@ -79,9 +84,9 @@ async function installCopilotMocks(page, priority, { delayed = new Set() } = {})
     let payload;
     if (/^hi\b/i.test(body.message)) payload = answer("Hello! I can explain zone priorities, vegetation trends and modelled air quality on the TIET campus.", { follow_ups: ["Which zone needs the most attention?"] });
     else if (/highest priority/i.test(body.message)) payload = rankingAnswer(priority);
-    else if (/selected zone/i.test(body.message)) payload = answer(`You selected **${body.context.zone_id}**. Its official score comes from the zone-level formula.`);
-    else if (/compare/i.test(body.message)) payload = answer(`Comparing ${body.context.compare_zone_ids?.join(" and ")} using the official components.`);
-    else if (/hypothetical|scenario/i.test(body.message)) payload = answer("Scenario Lab scores are **hypothetical**; the official ranking is unchanged.");
+    else if (/selected zone/i.test(body.message)) payload = answer(`You selected **${body.context.zone_id}**. Its priority is the area-weighted mean of its cell priorities.`);
+    else if (/compare/i.test(body.message)) payload = answer(`Comparing ${body.context.compare_zone_ids?.join(" and ")} using the four criteria.`);
+    else if (/hypothetical|scenario/i.test(body.message)) payload = answer("Scenario Lab weights are **hypothetical**; the official AHP ranking is unchanged.");
     else payload = answer("Answer.");
     try {
       await route.fulfill({ json: payload });
@@ -100,7 +105,7 @@ async function ask(panel, question) {
 
 test.describe("GreenPulse AI Copilot", () => {
   test("settings, context-aware chat across pages, theme, cancel, retry and disable", async ({ page, request }) => {
-    const priority = await (await request.get(`${API}/priority`)).json();
+    const priority = await fetchZones(request);
     const problems = [];
     page.on("pageerror", (error) => problems.push(error.message));
     page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
@@ -144,16 +149,16 @@ test.describe("GreenPulse AI Copilot", () => {
 
     // 5. A grounded question, stopped while running and then retried.
     await ask(panel, "Which zone has the highest priority?");
-    await expect(panel.getByRole("status")).toContainText(/Preparing context|Fetching the official zone ranking/);
+    await expect(panel.getByRole("status")).toContainText(/Preparing context|Fetching the zone ranking/);
     await expect(launcher).toBeHidden();
     await panel.getByRole("button", { name: "Stop answer" }).click();
     const stopped = panel.getByText("You stopped this answer.");
     await expect(stopped).toBeVisible();
     await panel.locator(".copilot-msg--notice").getByRole("button", { name: "Retry" }).click();
     const top = priority[0];
-    await expect(panel.getByLabel("Key figures from GreenPulse data").getByText(top.priority_score.toFixed(2))).toBeVisible();
-    await expect(panel.getByRole("region", { name: "Official priority ranking" })).toBeVisible();
-    await expect(panel.getByRole("list", { name: "Sources used" })).toContainText("Official priority ranking");
+    await expect(panel.getByLabel("Key figures from GreenPulse data").getByText(top.mean_priority.toFixed(2))).toBeVisible();
+    await expect(panel.getByRole("region", { name: "Zone priority ranking" })).toBeVisible();
+    await expect(panel.getByRole("list", { name: "Sources used" })).toContainText("Priority ranking (decision engine)");
     expect(chats.at(-1).history.map((item) => item.role)).toEqual(["user", "assistant"]);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/answer-light.png` });
 
@@ -166,25 +171,24 @@ test.describe("GreenPulse AI Copilot", () => {
     await expect(contextStrip.getByText("Z05 · South-West Zone")).toBeVisible();
     await table.getByRole("button", { name: "North-West Zone" }).click();
     await expect(contextStrip.getByText("Z01 · North-West Zone")).toBeVisible();
-    await expect(contextStrip.getByText("Layer: Priority")).toBeVisible();
+    await expect(contextStrip.getByText("Layer: Cell priority")).toBeVisible();
     await ask(panel, "Explain this selected zone.");
     await expect(panel.getByText(/You selected/)).toBeVisible();
     expect(chats.at(-1).context).toEqual({ page: "map", zone_id: "Z01", map_layer: "priority" });
 
     // 8-9. Zone Comparison.
     await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Zone Comparison" }).click();
-    await expect(panel.getByText(/^Comparing /)).toBeVisible();
-    await ask(panel, "Compare Z01 and Z05.");
-    await expect(panel.getByText(/^Comparing Z01 and Z05 using/)).toBeVisible();
+    await ask(panel, "Compare Z03 and Z05.");
+    await expect(panel.getByText(/^Comparing Z03 and Z05 using/)).toBeVisible();
     expect(chats.at(-1).context.page).toBe("compare");
-    expect(chats.at(-1).context.compare_zone_ids).toEqual(["Z01", "Z05"]);
+    expect(chats.at(-1).context.compare_zone_ids).toEqual(["Z03", "Z05"]);
 
-    // 10-11. Scenario Lab: experimental weights are labelled and shared.
+    // 10-11. Scenario Lab: hypothetical weights are labelled and shared.
     await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Scenario Lab" }).click();
-    await expect(panel.getByText("Scenario weights (experimental)")).toBeVisible();
-    await ask(panel, "How do hypothetical scores differ from official scores?");
-    await expect(panel.getByText(/the official ranking is unchanged/)).toBeVisible();
-    expect(Object.keys(chats.at(-1).context.scenario_weights)).toEqual(["low_green_cover", "ndvi_decline", "built_up_pressure", "tree_gap", "pm_stress"]);
+    await expect(panel.getByText("Scenario weights (hypothetical)")).toBeVisible();
+    await ask(panel, "How does this hypothetical scenario differ from the official ranking?");
+    await expect(panel.getByText(/the official AHP ranking is unchanged/)).toBeVisible();
+    expect(chats.at(-1).context.scenario_weights).toEqual({ heat: 35.1, vegetation_deficit: 35.1, confirmed_decline: 18.9, built_up: 10.9 });
 
     // 12. Theme switching keeps the conversation.
     await page.getByRole("button", { name: "Dark mode" }).click();
@@ -209,18 +213,18 @@ test.describe("GreenPulse AI Copilot", () => {
     await expect(panel).toHaveCount(0);
     await expect(launcher).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole("region", { name: "Ranking table" }).or(page.getByRole("heading", { level: 1 }))).toBeVisible();
+    await expect(page.getByRole("region", { name: "Zone ranking table" }).or(page.getByRole("heading", { level: 1 }))).toBeVisible();
     await expect(launcher).toHaveCount(0);
     expect(chats.length).toBe(sent);
 
     // 15. Existing workflows remain intact.
     await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Overview" }).click();
-    await expect(page.getByRole("region", { name: "Key indicators" }).getByText("447")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Key indicators" }).getByText("403", { exact: true })).toBeVisible();
     expect(problems).toEqual([]);
   });
 
   test("configuration and provider errors are explained, and the phone layout is full-screen", async ({ page, request }) => {
-    const priority = await (await request.get(`${API}/priority`)).json();
+    const priority = await fetchZones(request);
     await page.addInitScript(() => localStorage.setItem("greenpulse:preferences", JSON.stringify({ motion: "reduce", backgroundRefresh: false, aiAssistant: true })));
     await installCopilotMocks(page, priority);
     await page.route(`${API}/api/ai/chat`, (route) =>
@@ -246,7 +250,7 @@ test.describe("GreenPulse AI Copilot", () => {
   });
 
   test("the header and each answer show the model that actually replied", async ({ page, request }) => {
-    const priority = await (await request.get(`${API}/priority`)).json();
+    const priority = await fetchZones(request);
     await page.addInitScript(() => localStorage.setItem("greenpulse:preferences", JSON.stringify({ motion: "reduce", backgroundRefresh: false, aiAssistant: true })));
     await installCopilotMocks(page, priority);
     await page.route(`${API}/api/ai/status*`, (route) => route.fulfill({ json: { ...STATUS, fallback_model: "gemini-3.1-flash-lite" } }));
@@ -269,7 +273,7 @@ test.describe("GreenPulse AI Copilot", () => {
 
   for (const theme of ["light", "dark"]) {
     test(`open Copilot has no WCAG A/AA violations in ${theme} theme`, async ({ page, request }) => {
-      const priority = await (await request.get(`${API}/priority`)).json();
+      const priority = await fetchZones(request);
       await page.addInitScript((value) => {
         localStorage.setItem("greenpulse:theme", value);
         localStorage.setItem("greenpulse:preferences", JSON.stringify({ motion: "reduce", backgroundRefresh: false, aiAssistant: true }));
@@ -280,7 +284,7 @@ test.describe("GreenPulse AI Copilot", () => {
       await page.getByRole("button", { name: "Ask Copilot" }).click();
       const panel = page.getByRole("dialog", { name: "GreenPulse AI Copilot" });
       await ask(panel, "Which zone has the highest priority?");
-      await expect(panel.getByRole("region", { name: "Official priority ranking" })).toBeVisible();
+      await expect(panel.getByRole("region", { name: "Zone priority ranking" })).toBeVisible();
       await panel.getByText("Source details").click();
       await page.waitForTimeout(300);
       const results = await new AxeBuilder({ page }).include(".copilot-panel").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

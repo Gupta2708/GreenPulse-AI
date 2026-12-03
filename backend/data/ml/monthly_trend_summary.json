@@ -1,0 +1,51 @@
+{
+  "status": "done",
+  "cells": 403,
+  "months_per_cell_median": 84.0,
+  "trend_counts": {
+    "no significant trend": 162,
+    "significant decline": 154,
+    "significant increase": 87
+  },
+  "fdr_significant_decline": 146,
+  "fdr_significant_increase": 81,
+  "robustness": {
+    "relative_to_campus_month_mean": {
+      "decline": 105,
+      "increase": 191
+    },
+    "pre_2024_only_2019_2023": {
+      "decline": 45,
+      "increase": 197
+    },
+    "note": "Seasonal Kendall treats months as independent; serial correlation can overstate significance. Compare with the relative and pre-2024 variants before quoting counts."
+  },
+  "campus_monthly_climatology": {
+    "1": 0.34531,
+    "2": 0.353234,
+    "3": 0.385432,
+    "4": 0.356408,
+    "5": 0.355855,
+    "6": 0.37719,
+    "7": 0.384604,
+    "8": 0.45106,
+    "9": 0.441942,
+    "10": 0.453176,
+    "11": 0.370931,
+    "12": 0.360128
+  },
+  "anomaly_2024_by_month": {
+    "1": -0.125177,
+    "2": -0.0493541,
+    "3": -0.0586867,
+    "4": -0.00528193,
+    "5": -0.0344287,
+    "6": -0.0713197,
+    "7": -0.0295835,
+    "8": -0.0438632,
+    "9": -0.0541447,
+    "10": -0.0757674,
+    "11": -0.0970766,
+    "12": -0.00194047
+  }
+}

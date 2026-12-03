@@ -9,9 +9,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import config
+from . import config, engine
 from .ai.routes import BodySizeLimitMiddleware, router as ai_router
-from .analysis import official_priority_table
 from .data_loader import (
     dataset_status,
     ensure_data_dirs,
@@ -19,12 +18,11 @@ from .data_loader import (
     load_optional_dataset,
     load_required_dataset,
     records_from_df,
-    write_csv,
     write_json,
 )
 from .external_apis import get_environment_data, get_recent_open_meteo
+from .ml_routes import router as ml_router
 from .schemas import HealthResponse, StatusResponse
-from .scoring import DataValidationError, priority_table_for_csv, scoring_methodology
 from .spatial import cell_feature_collection, cell_history_records, spatial_summary
 
 logger = logging.getLogger("greenpulse.api")
@@ -48,11 +46,13 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.include_router(ai_router)
+# Model cards, figures and raw ML outputs of the offline pipeline (backend/ml).
+app.include_router(ml_router)
 
 
-@app.exception_handler(DataValidationError)
-async def data_validation_handler(_: Request, exc: DataValidationError) -> JSONResponse:
-    return JSONResponse(status_code=503, content={"detail": f"Dataset validation failed: {exc}"})
+@app.exception_handler(engine.EngineUnavailable)
+async def engine_unavailable_handler(_: Request, exc: engine.EngineUnavailable) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(Exception)
@@ -63,13 +63,6 @@ async def unexpected_error_handler(_: Request, exc: Exception) -> JSONResponse:
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _priority_payload(environment: dict[str, Any] | None) -> tuple[list[dict[str, Any]], list[str]]:
-    """Score zones with the PM stress of ``environment`` so display and ranking agree."""
-    table, issues = official_priority_table(environment)
-    write_csv(config.PROCESSED_PRIORITY_FILE, priority_table_for_csv(table))
-    return records_from_df(table), issues
 
 
 def _history_metadata(records: list[dict[str, Any]], dataset: str) -> dict[str, Any]:
@@ -89,7 +82,7 @@ def _history_metadata(records: list[dict[str, Any]], dataset: str) -> dict[str, 
 
 @app.get("/", response_model=StatusResponse)
 def root() -> dict[str, str]:
-    return {"project": config.PROJECT_NAME, "status": "running", "scope": "CSV-first MVP"}
+    return {"project": config.PROJECT_NAME, "status": "running", "scope": "AHP-weighted ML decision engine"}
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -99,6 +92,7 @@ def health() -> dict[str, Any]:
         "ok": True,
         "version": config.API_VERSION,
         "required_datasets_available": status["required_available"],
+        "engine_available": engine.available(),
         "datasets": status,
     }
 
@@ -160,25 +154,15 @@ def environment_air_quality_history(
     return get_environment_data(history_hours=hours, force_refresh=refresh)
 
 
-@app.get("/api/analysis/current")
-def analysis_current(refresh: bool = Query(default=False)) -> dict:
-    """Modelled PM context and the official ranking computed from the same PM stress."""
-    environment = get_environment_data(history_hours=168, force_refresh=refresh)
-    priority, issues = _priority_payload(environment)
-    return {
-        "environment": environment,
-        "priority": priority,
-        "scoring": scoring_methodology(),
-        "data_issues": issues,
-        "generated_at": _utc_now_iso(),
-    }
-
-
 @app.get("/api/spatial/cells")
 def spatial_cells() -> dict:
     payload = dict(cell_feature_collection())
     if not payload["available"]:
         payload["message"] = "Optional 50 m spatial cell dataset is not available."
+        return payload
+    features = engine.merge_into_features(payload["geojson"]["features"])
+    payload["geojson"] = {"type": "FeatureCollection", "features": features}
+    payload["scored_count"] = sum(1 for feature in features if feature["properties"].get("scored"))
     return payload
 
 
@@ -193,10 +177,56 @@ def spatial_cell_history(
     return {"count": len(records), "records": records}
 
 
-@app.get("/priority")
-def priority() -> list[dict]:
-    records, _ = _priority_payload(get_environment_data())
-    return records
+# ---------------------------------------------------------------- decision engine
+
+
+def _require_engine() -> None:
+    if not engine.available():
+        raise HTTPException(status_code=503, detail="Decision-engine results not found. Run `python -m ml run` in the backend folder.")
+
+
+@app.get("/api/method")
+def priority_method() -> dict:
+    """Criteria, AHP weights and consistency, robustness and the zone rule."""
+    _require_engine()
+    return engine.method()
+
+
+@app.get("/api/priority/cells")
+def priority_cells() -> dict:
+    """Every scored 50 m cell: criteria (raw + 0-100), priority, rank, robustness and model outputs."""
+    _require_engine()
+    rows = engine.cells()
+    return {"count": len(rows), "criteria": [c["key"] for c in engine.CRITERIA], "weights": engine.weights(),
+            "top_k": engine.top_k(), "cells": rows, "disclaimer": engine.DISCLAIMER}
+
+
+@app.get("/api/priority/cells/{cell_id}")
+def priority_cell(cell_id: str) -> dict:
+    if len(cell_id) > 64:
+        raise HTTPException(status_code=422, detail="Cell ID too long.")
+    _require_engine()
+    row = engine.cell(cell_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="This cell is not scored (cells under 1,000 m² are excluded).")
+    return {**row, "contributions": engine.contributions(row)}
+
+
+@app.get("/api/priority/zones")
+def priority_zones() -> dict:
+    """Zones ranked by the area-weighted mean priority of their cells."""
+    _require_engine()
+    return {"zone_rule": engine.ZONE_RULE, "zones": engine.zones(), "top_k": engine.top_k()}
+
+
+@app.get("/api/plan")
+def planting_plan(trees: int | None = Query(default=None, ge=1, le=100_000, description="Number of trees; one of the precomputed budgets.")) -> dict:
+    _require_engine()
+    budget = trees or engine.default_budget()
+    result = engine.plan(budget) if budget else None
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No precomputed plan for {trees} trees. Available: {engine.plan_budgets()}.")
+    return result
 
 
 @app.get("/dashboard")
@@ -208,8 +238,8 @@ def dashboard() -> dict:
             return loader()
         except HTTPException as exc:
             notes.append(f"{label}: {exc.detail}")
-        except DataValidationError as exc:
-            notes.append(f"{label}: dataset validation failed: {exc}")
+        except engine.EngineUnavailable as exc:
+            notes.append(f"{label}: {exc}")
         except Exception:
             logger.exception("Dashboard section failed: %s", label)
             notes.append(f"{label}: could not be prepared. See the server log for details.")
@@ -221,21 +251,17 @@ def dashboard() -> dict:
     )
     recent_aqi_payload = safe_load("Modelled air quality", get_environment_data, {})
     spatial_payload = safe_load("50 m spatial analysis", spatial_summary, {})
-    priority_payload, data_issues = safe_load(
-        "Priority table", lambda: _priority_payload(recent_aqi_payload or None), ([], [])
-    )
+    engine_payload = safe_load("Decision engine", engine.dashboard_block, {"available": False})
 
     payload = {
         "summary": summary_payload,
-        "priority": priority_payload,
+        "engine": engine_payload,
         "historical_ndvi": historical_payload,
         "recent_aqi": recent_aqi_payload,
         "spatial_analysis": spatial_payload,
-        "scoring": scoring_methodology(),
         "datasets": {
             "sentinel2_zone_history": _history_metadata(historical_payload, "Sentinel-2 seasonal composite"),
         },
-        "data_issues": data_issues,
         "notes": notes,
         "generated_at": _utc_now_iso(),
     }

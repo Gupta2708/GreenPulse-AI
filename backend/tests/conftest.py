@@ -21,7 +21,6 @@ def data_dirs(tmp_path, monkeypatch):
     processed.mkdir()
     monkeypatch.setattr(config, "RAW_DATA_DIR", raw)
     monkeypatch.setattr(config, "PROCESSED_DATA_DIR", processed)
-    monkeypatch.setattr(config, "PROCESSED_PRIORITY_FILE", processed / "zone_environmental_priority.csv")
     monkeypatch.setattr(config, "PROCESSED_OPEN_METEO_FILE", processed / "open_meteo_recent_hourly.csv")
     monkeypatch.setattr(config, "PROCESSED_OPEN_METEO_CACHE_FILE", processed / "open_meteo_last_good.json")
     monkeypatch.setattr(config, "PROCESSED_DASHBOARD_FILE", processed / "dashboard_summary.json")

@@ -4,33 +4,34 @@ import { Check, Download, MapPin, RotateCcw } from "lucide-react";
 import { useChartPalette } from "../../context/ThemeContext";
 import { usePreferences } from "../../context/PreferencesContext";
 import { buildSeries, zoneLabel } from "../../lib/analysis";
-import { COMPARISON_METRICS, interpretComparison, MAX_COMPARE, metricSpread, toggleZone } from "../../lib/comparison";
+import { COMPARISON_METRICS, interpretComparison, MAX_COMPARE, metricSpread, metricValue, toggleZone } from "../../lib/comparison";
+import { CRITERIA } from "../../lib/constants";
 import { dateStamp, downloadText, EXPORT_DISCLAIMER, safeFilename, toCsv } from "../../lib/csv";
 import { formatNumber, toNumber } from "../../lib/numbers";
-import { PriorityBadge } from "../common/Badge";
+import { zoneContributions } from "../../lib/priority";
 import { EmptyState, PageHeader, Panel, SectionTitle } from "../common/Primitives";
 import ChartTooltip from "../charts/ChartTooltip";
-import ContributionBar, { FactorLegend } from "../charts/ContributionBar";
+import CriteriaBar, { CriteriaLegend } from "../charts/CriteriaBar";
 import TrendChart from "../charts/TrendChart";
 
 function formatMetric(metric, value) {
-  if (metric.key === "rank") return value === null || value === undefined ? "—" : `#${value}`;
+  if (metric.isRank) return value === null || value === undefined ? "—" : `#${value}`;
   return formatNumber(value, metric.digits, { suffix: metric.unit, signed: metric.signed });
 }
 
-export default function ComparisonView({ priority, compareIds, onCompareChange, zoneHistory, onFocusZone }) {
+export default function ComparisonView({ ranking, weights, compareIds, onCompareChange, zoneHistory, onFocusZone }) {
   const palette = useChartPalette();
   const { reducedMotion } = usePreferences();
-  const byId = useMemo(() => new Map(priority.map((zone) => [String(zone.zone_id), zone])), [priority]);
+  const byId = useMemo(() => new Map(ranking.map((zone) => [String(zone.zone_id), zone])), [ranking]);
   const selected = compareIds.map((id) => byId.get(id)).filter(Boolean);
   const colorFor = (index) => palette.compare[index % palette.compare.length];
   const enough = selected.length >= 2;
   const interpretation = enough ? interpretComparison(selected) : [];
 
-  const barRows = ["green_cover_percent", "tree_percent", "built_up_percent"].map((key) => {
-    const metric = COMPARISON_METRICS.find((item) => item.key === key);
-    return { metric: metric.label, ...Object.fromEntries(selected.map((zone) => [zone.zone_id, toNumber(zone[key])])) };
-  });
+  const barRows = CRITERIA.map((criterion) => ({
+    metric: criterion.short,
+    ...Object.fromEntries(selected.map((zone) => [zone.zone_id, toNumber(zone.criteria?.[criterion.key])])),
+  }));
   const historySeries = selected.map((zone, index) => ({
     key: `z_${zone.zone_id}`,
     label: zoneLabel(zone),
@@ -39,14 +40,14 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
     points: buildSeries(zoneHistory, { idField: "zone_id", id: zone.zone_id, field: "mean_ndvi" }),
   }));
 
-  const reset = () => onCompareChange(priority.slice(0, 2).map((zone) => String(zone.zone_id)));
+  const reset = () => onCompareChange(ranking.slice(0, 2).map((zone) => String(zone.zone_id)));
 
   const exportCsv = () => {
     const csv = toCsv({
       metadata: [
         ["GreenPulse AI", "Zone comparison export"],
         ["Zones", selected.map(zoneLabel).join(" vs ")],
-        ["Scoring", "Official rule-based zone score (0-100)"],
+        ["Method", "Zone priority = area-weighted mean of AHP-weighted 50 m cell priorities (0-100)"],
         ["Exported", new Date().toISOString()],
         ["Note", EXPORT_DISCLAIMER],
       ],
@@ -57,8 +58,8 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
       ],
       rows: COMPARISON_METRICS.map((metric) => ({
         metric: `${metric.label}${metric.unit ? ` (${metric.unit.trim()})` : ""}`,
-        ...Object.fromEntries(selected.map((zone) => [zone.zone_id, toNumber(zone[metric.key])])),
-        spread: metricSpread(selected, metric.key),
+        ...Object.fromEntries(selected.map((zone) => [zone.zone_id, metricValue(metric, zone)])),
+        spread: metric.isRank ? null : metricSpread(selected, metric),
       })),
     });
     downloadText(safeFilename(`greenpulse-comparison-${selected.map((zone) => zone.zone_id).join("-")}-${dateStamp()}`), csv);
@@ -70,7 +71,7 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
         id="view-title"
         eyebrow="Zone comparison"
         title="Compare campus zones"
-        description="Choose two or three zones to compare their indicators and the factors behind their official scores."
+        description="Choose two or three zones to compare their priority, the four criteria behind it and how many of their cells are in the campus top 40."
         actions={
           <>
             <button type="button" className="button button--ghost" onClick={reset}><RotateCcw size={15} aria-hidden="true" /> Reset</button>
@@ -82,7 +83,7 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
       <Panel aria-label="Zone selection">
         <fieldset className="zone-picker">
           <legend>Zones to compare <span className="muted">({selected.length}/{MAX_COMPARE} selected)</span></legend>
-          {priority.map((zone) => {
+          {ranking.map((zone) => {
             const id = String(zone.zone_id);
             const index = compareIds.indexOf(id);
             const checked = index >= 0;
@@ -103,20 +104,20 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
       ) : (
         <>
           <Panel aria-labelledby="interpretation-title" className="panel--accent">
-            <SectionTitle id="interpretation-title" title="What the numbers show" description="Generated deterministically from the official weighted contributions." />
+            <SectionTitle id="interpretation-title" title="What the numbers show" description="Generated deterministically from the weighted criterion points." />
             <ul className="interpretation">
               {interpretation.map((sentence) => <li key={sentence}>{sentence}</li>)}
             </ul>
           </Panel>
 
           <Panel aria-labelledby="compare-table-title">
-            <SectionTitle id="compare-table-title" title="Indicator comparison" />
+            <SectionTitle id="compare-table-title" title="Priority and indicator comparison" />
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Indicator comparison table">
               <table className="data-table compare-table">
-                <caption className="sr-only">Indicators for the selected zones with the spread between the highest and lowest value</caption>
+                <caption className="sr-only">Priority, criterion scores and indicators for the selected zones with the spread between the highest and lowest value</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Indicator</th>
+                    <th scope="col">Measure</th>
                     {selected.map((zone, index) => (
                       <th scope="col" className="num" key={zone.zone_id}>
                         <span className="compare-head"><i style={{ backgroundColor: colorFor(index) }} aria-hidden="true" />{zoneLabel(zone)}</span>
@@ -126,21 +127,17 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <th scope="row">Priority class</th>
-                    {selected.map((zone) => <td className="num" key={zone.zone_id}><PriorityBadge priorityClass={zone.priority_class} /></td>)}
-                    <td className="num muted">—</td>
-                  </tr>
                   {COMPARISON_METRICS.map((metric) => (
                     <tr key={metric.key}>
                       <th scope="row">{metric.label}</th>
-                      {selected.map((zone) => <td className="num" key={zone.zone_id}>{formatMetric(metric, zone[metric.key])}</td>)}
-                      <td className="num muted">{metric.key === "rank" ? "—" : formatNumber(metricSpread(selected, metric.key), metric.digits, { suffix: metric.unit })}</td>
+                      {selected.map((zone) => <td className="num" key={zone.zone_id}>{formatMetric(metric, metricValue(metric, zone))}</td>)}
+                      <td className="num muted">{metric.isRank ? "—" : formatNumber(metricSpread(selected, metric), metric.digits, { suffix: metric.unit })}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            <p className="fine-print">Criterion scores are 0–100 (higher = greater need). Green cover, tree cover, built-up share and NDVI change are descriptive indicators, not part of the priority.</p>
             <div className="selection__actions">
               {selected.map((zone) => (
                 <button key={zone.zone_id} type="button" className="button button--ghost button--sm" onClick={() => onFocusZone(zone.zone_id)}>
@@ -152,18 +149,18 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
 
           <div className="two-col">
             <Panel aria-labelledby="compare-bars-title">
-              <SectionTitle id="compare-bars-title" as="h3" title="Land-cover and vegetation shares" description="Percent of zone area." />
-              <div className="chart-frame" style={{ height: 300 }} role="img" aria-label="Grouped bars of green cover, tree cover and built-up percentages for the selected zones">
+              <SectionTitle id="compare-bars-title" as="h3" title="Criterion scores" description="Area-weighted mean of the cell scores (0–100)." />
+              <div className="chart-frame" style={{ height: 300 }} role="img" aria-label="Grouped bars of the four criterion scores for the selected zones">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={barRows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2} barCategoryGap="24%">
                     <CartesianGrid vertical={false} stroke={palette.grid} />
                     <XAxis dataKey="metric" tickLine={false} axisLine={{ stroke: palette.axis }} tick={{ fill: palette.text, fontSize: 12 }} />
-                    <YAxis domain={[0, 100]} tickLine={false} axisLine={false} width={40} tick={{ fill: palette.text, fontSize: 12 }} tickFormatter={(value) => `${value}%`} />
+                    <YAxis domain={[0, 100]} tickLine={false} axisLine={false} width={40} tick={{ fill: palette.text, fontSize: 12 }} />
                     <Tooltip
                       cursor={{ fill: palette.grid, opacity: 0.5 }}
                       isAnimationActive={false}
                       wrapperStyle={{ zIndex: 5, pointerEvents: "none" }}
-                      content={<ChartTooltip formatValue={(value) => (value === null || value === undefined ? "No data" : `${formatNumber(value, 1)}%`)} />}
+                      content={<ChartTooltip formatValue={(value) => (value === null || value === undefined ? "No data" : `${formatNumber(value, 1)} / 100`)} />}
                     />
                     <Legend verticalAlign="top" height={28} iconType="square" wrapperStyle={{ fontSize: 12, color: palette.text }} />
                     {selected.map((zone, index) => (
@@ -174,13 +171,13 @@ export default function ComparisonView({ priority, compareIds, onCompareChange, 
               </div>
             </Panel>
             <Panel aria-labelledby="compare-contrib-title">
-              <SectionTitle id="compare-contrib-title" as="h3" title="Score contributors" description="Weighted points per factor (bar length = official score)." />
-              <FactorLegend compact />
+              <SectionTitle id="compare-contrib-title" as="h3" title="Priority by criterion" description="Weighted points per criterion (bar length = zone priority)." />
+              <CriteriaLegend compact weights={weights} />
               <ul className="contrib-list">
                 {selected.map((zone, index) => (
                   <li key={zone.zone_id}>
                     <span className="compare-head"><i style={{ backgroundColor: colorFor(index) }} aria-hidden="true" />{zoneLabel(zone)}</span>
-                    <ContributionBar zone={zone} />
+                    <CriteriaBar parts={zoneContributions(zone)} total={zone.mean_priority} label={zoneLabel(zone)} />
                   </li>
                 ))}
               </ul>

@@ -8,10 +8,12 @@ vi.mock("./api", async () => {
   return {
     ...actual,
     getDashboard: vi.fn(),
-    getAnalysisCurrent: vi.fn(),
+    getEnvironmentCurrent: vi.fn(),
     getSpatialCells: vi.fn(),
     getLandsatHistory: vi.fn(),
     getZoneGeojson: vi.fn(),
+    getPlan: vi.fn(),
+    getMlSummary: vi.fn(),
     getAiStatus: vi.fn(),
     postAiChat: vi.fn(),
     getAiProgress: vi.fn(),
@@ -24,12 +26,10 @@ const { default: App } = await import("./App");
 
 const environment = {
   freshness: "cached",
+  has_modelled_values: true,
   fetched_at: "2026-10-27T12:00:00Z",
   last_updated: "2026-10-27T17:30",
-  stress_score: 60,
-  pm_stress_source: "modelled",
   averages_24h: { pm2_5: 30, pm10: 50, record_count: 24, complete: true },
-  stress_components: { pm25_score: 50, pm10_score: 50 },
   current: { pm2_5: 31, pm10: 52, time: "2026-10-27T17:30", source: "provider_current" },
   records: [],
   provider_status: { ok: true },
@@ -37,14 +37,12 @@ const environment = {
 
 const dashboardPayload = {
   summary: { total_area_hectares: 99.3075, green_cover_percent: 67.43, average_ndvi: 0.3709 },
-  priority: fixture.priority,
+  engine: fixture.engine,
   historical_ndvi: fixture.historical,
   recent_aqi: environment,
   spatial_analysis: { cell_count: 447, latest_satellite_year: 2025, season: "Oct-Dec" },
-  scoring: fixture.scoring,
   datasets: { sentinel2_zone_history: { baseline_year: 2018, latest_year: 2025, season: "Oct-Dec" } },
   notes: [],
-  data_issues: [],
 };
 
 describe("App", () => {
@@ -52,23 +50,30 @@ describe("App", () => {
     installMatchMedia();
     window.location.hash = "#/overview";
     vi.mocked(api.getDashboard).mockResolvedValue(dashboardPayload);
-    vi.mocked(api.getSpatialCells).mockResolvedValue({ available: false, geojson: { type: "FeatureCollection", features: [] } });
+    vi.mocked(api.getSpatialCells).mockResolvedValue(fixture.cells);
     vi.mocked(api.getLandsatHistory).mockRejectedValue(new api.ApiError("Landsat history unavailable"));
     vi.mocked(api.getZoneGeojson).mockRejectedValue(new api.ApiError("Zone map file not found."));
-    vi.mocked(api.getAnalysisCurrent).mockResolvedValue({ environment: { ...environment, freshness: "live", stress_score: 100 }, priority: fixture.priority.map((zone) => ({ ...zone, pm_stress_score: 100 })) });
+    vi.mocked(api.getPlan).mockImplementation(async (trees) => ({ ...fixture.plan_500, tree_budget: trees }));
+    vi.mocked(api.getMlSummary).mockResolvedValue({ available: false, note: "Run `python -m ml run` in the backend folder." });
+    vi.mocked(api.getEnvironmentCurrent).mockResolvedValue({ ...environment, freshness: "live", averages_24h: { ...environment.averages_24h, pm2_5: 99 } });
     vi.mocked(api.getAiStatus).mockResolvedValue({ enabled: true, key_configured: true, available: true, model: "gemini-3.5-flash-lite", provider_status: { state: "not_checked" }, limits: { max_history_messages: 12, timeout_seconds: 30 } });
     vi.mocked(api.getAiProgress).mockRejectedValue(new api.ApiError("not found", { status: 404 }));
     vi.mocked(api.cancelAiChat).mockResolvedValue({ cancelled: true });
   });
 
-  it("renders the overview even when optional sources fail", async () => {
+  it("renders the decision engine's top zone and cells on the overview", async () => {
     renderWithProviders(<App />);
     expect(await screen.findByText("99.3")).toBeInTheDocument();
     const kpis = screen.getByRole("region", { name: "Key indicators" });
     expect(within(kpis).getByText("67.4%")).toBeInTheDocument();
-    expect(within(kpis).getByText("447")).toBeInTheDocument();
-    expect(screen.getAllByText("North-West Zone").length).toBeGreaterThan(0);
+    expect(within(kpis).getByText("403")).toBeInTheDocument();
+    expect(within(kpis).getByText(/of 447 mapped/)).toBeInTheDocument();
+    const focus = screen.getByRole("complementary", { name: "Highest-priority zone" });
+    expect(within(focus).getByText("Central Zone")).toBeInTheDocument();
+    expect(within(focus).getByText("50.44")).toBeInTheDocument();
+    expect(screen.getByText(fixture.engine.top_cells[0].cell_id)).toBeInTheDocument();
     expect(screen.queryByText(/could not load/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/PM stress|Urgent|official score/i)).not.toBeInTheDocument();
   });
 
   it("shows a recoverable error when the dashboard API is unreachable", async () => {
@@ -86,96 +91,86 @@ describe("App", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
-  it("refresh updates the PM stress and the ranking together", async () => {
+  it("refresh updates the modelled air quality only", async () => {
     renderWithProviders(<App />);
     await screen.findByText("99.3");
-    fireEvent.click(screen.getByRole("button", { name: "Refresh modelled air quality and ranking" }));
-    await waitFor(() => expect(api.getAnalysisCurrent).toHaveBeenCalledWith(expect.objectContaining({ refresh: true })));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh modelled air quality" }));
+    await waitFor(() => expect(api.getEnvironmentCurrent).toHaveBeenCalledWith(expect.objectContaining({ refresh: true })));
     const kpis = screen.getByRole("region", { name: "Key indicators" });
-    await waitFor(() => expect(within(kpis).getByText("100.0")).toBeInTheDocument());
+    await waitFor(() => expect(within(kpis).getByText("99.0")).toBeInTheDocument());
+    expect(within(screen.getByRole("complementary", { name: "Highest-priority zone" })).getByText("50.44")).toBeInTheDocument();
   });
 
-  it("navigates with hash routes and supports the comparison workspace", async () => {
+  it("navigates with hash routes and compares zones on the four criteria", async () => {
     renderWithProviders(<App />);
     await screen.findByText("99.3");
     window.location.hash = "#/compare";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
     expect(await screen.findByRole("heading", { name: "Compare campus zones" })).toBeInTheDocument();
-    expect(screen.getByText(/North-West Zone scores 2\.32 points above South-West Zone/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Central Zone" }));
+    expect(screen.getByText(/Central Zone is 5\.39 points above South-West Zone/)).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "Summer heat score" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "North-East Zone" }));
     expect(screen.getByText("Zones to compare")).toHaveTextContent("3/3");
-    expect(screen.getByRole("checkbox", { name: "North-East Zone" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "North-West Zone" })).toBeDisabled();
   });
 
   it("keeps Scenario Lab results separate from the official ranking", async () => {
     window.location.hash = "#/scenario";
     renderWithProviders(<App />);
-    expect(await screen.findByRole("heading", { name: "What-if priority analysis" })).toBeInTheDocument();
-    expect(screen.getByText("Experimental scenario — not the official priority ranking")).toBeInTheDocument();
-    const treeInput = screen.getByRole("spinbutton", { name: "Tree gap raw weight" });
-    fireEvent.change(treeInput, { target: { value: "100" } });
-    fireEvent.blur(treeInput);
-    expect(await screen.findByText(/change rank under this scenario/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What-if weights and planting plans" })).toBeInTheDocument();
+    expect(screen.getByText("Hypothetical scenario — not the official AHP ranking")).toBeInTheDocument();
+    expect(await screen.findByText(/These are the official AHP weights/)).toBeInTheDocument();
+    for (const label of ["Vegetation deficit", "Confirmed decline", "Built-up"]) {
+      const input = screen.getByRole("spinbutton", { name: `${label} raw weight` });
+      fireEvent.change(input, { target: { value: "0" } });
+      fireEvent.blur(input);
+    }
+    expect(await screen.findByText(/of the official top 40 cells stay in the top 40/)).toBeInTheDocument();
     // Leave the scenario changed and check the official ranking shown elsewhere is untouched.
     window.location.hash = "#/overview";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
-    const focus = await screen.findByRole("complementary", { name: "Highest official priority" });
-    expect(within(focus).getByText("63.43")).toBeInTheDocument();
-    expect(within(focus).getByText("North-West Zone")).toBeInTheDocument();
+    const focus = await screen.findByRole("complementary", { name: "Highest-priority zone" });
+    expect(within(focus).getByText("50.44")).toBeInTheDocument();
     window.location.hash = "#/scenario";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
-    expect(await screen.findByText(/change rank under this scenario/)).toBeInTheDocument(); // kept for the session
-    fireEvent.click(screen.getByRole("button", { name: "Reset to official weights" }));
-    expect(await screen.findByText("Zone order is unchanged under this scenario.")).toBeInTheDocument();
+    expect(await screen.findByText(/of the official top 40 cells stay in the top 40/)).toBeInTheDocument(); // kept for the session
+    fireEvent.click(screen.getByRole("button", { name: "Reset to official AHP weights" }));
+    expect(await screen.findByText(/These are the official AHP weights/)).toBeInTheDocument();
   });
 
-  it("shows an unscorable zone as Unavailable without breaking other views", async () => {
-    const unavailable = {
-      zone_id: "Z06",
-      zone_name: "Annex Zone",
-      rank: null,
-      priority_score: null,
-      priority_class: "Unavailable",
-      score_status: "insufficient_data",
-      missing_inputs: ["built_up_percent", "tree_percent"],
-      green_cover_percent: 40,
-      ndvi_change: null,
-    };
-    vi.mocked(api.getDashboard).mockResolvedValue({ ...dashboardPayload, priority: [...fixture.priority, unavailable] });
-    renderWithProviders(<App />);
-    await screen.findByText("99.3");
-    const annexRow = screen.getByText("Annex Zone").closest("button");
-    expect(within(annexRow).getByText("—")).toBeInTheDocument(); // no invented rank
-    expect(within(annexRow).getByText("Unavailable")).toBeInTheDocument();
-    expect(annexRow.querySelector(".contribution-bar__segment")).toBeNull(); // partial inputs are not drawn as a score
-    expect(annexRow.querySelector(".contribution-bar__track--unavailable")).not.toBeNull();
-    expect(within(screen.getByRole("region", { name: "Key indicators" })).getByText("5 with an official score")).toBeInTheDocument();
+  it("loads the chosen precomputed planting plan", async () => {
     window.location.hash = "#/scenario";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-    expect(await screen.findByText(/Excluded \(no official score\): Annex Zone/)).toBeInTheDocument();
+    renderWithProviders(<App />);
+    await screen.findByRole("heading", { name: "Planting plan" });
+    await waitFor(() => expect(api.getPlan).toHaveBeenCalledWith(200, expect.anything()));
+    fireEvent.click(screen.getByRole("button", { name: "500 trees" }));
+    await waitFor(() => expect(api.getPlan).toHaveBeenCalledWith(500, expect.anything()));
+    const sites = await screen.findByRole("region", { name: "Planting sites" });
+    expect(within(sites).getByText(fixture.plan_500.sites[0].cell_id)).toBeInTheDocument();
   });
 
-  it("stays usable when no zone can be ranked", async () => {
-    vi.mocked(api.getDashboard).mockResolvedValue({ ...dashboardPayload, priority: [] });
+  it("stays usable when the decision-engine results are missing", async () => {
+    vi.mocked(api.getDashboard).mockResolvedValue({ ...dashboardPayload, engine: { available: false, note: "Decision-engine results not found. Run `python -m ml run` in the backend folder." } });
     renderWithProviders(<App />);
-    expect(await screen.findByText("No zone could be scored with the loaded data.")).toBeInTheDocument();
-    for (const [hash, text] of [["#/scenario", "No scored zones"], ["#/compare", "Select at least two zones"], ["#/insights", "Insights appear when the zone ranking loads."]]) {
+    expect(await screen.findByText("Decision-engine results not found")).toBeInTheDocument();
+    for (const [hash, text] of [["#/scenario", "Official weights unavailable"], ["#/compare", "Select at least two zones"]]) {
       window.location.hash = hash;
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       expect(await screen.findByText(text)).toBeInTheDocument();
     }
+    expect(api.getPlan).not.toHaveBeenCalled();
   });
 
   it("shows a failed refresh on the overview and in the header while keeping the last good values", async () => {
-    vi.mocked(api.getAnalysisCurrent).mockRejectedValueOnce(new api.ApiError("Could not reach the GreenPulse API.", { kind: "network" }));
+    vi.mocked(api.getEnvironmentCurrent).mockRejectedValueOnce(new api.ApiError("Could not reach the GreenPulse API.", { kind: "network" }));
     renderWithProviders(<App />);
     await screen.findByText("99.3");
-    fireEvent.click(screen.getByRole("button", { name: "Refresh modelled air quality and ranking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh modelled air quality" }));
     expect(await screen.findByText(/Refresh failed: Could not reach the GreenPulse API\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /PM refresh failed/ })).toBeInTheDocument();
     expect(screen.getByText(/Refresh failed\. Could not reach the GreenPulse API\. Previously loaded values remain visible\./)).toBeInTheDocument();
     const kpis = screen.getByRole("region", { name: "Key indicators" });
-    expect(within(kpis).getByText("60.0")).toBeInTheDocument(); // last good PM stress, not a blank or a fake value
+    expect(within(kpis).getByText("30.0")).toBeInTheDocument(); // last good PM2.5, not a blank or a fake value
   });
 
   it("adopts a deep link pasted into an already open tab", async () => {
@@ -190,6 +185,13 @@ describe("App", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: /zone/i })).toHaveValue("Z05"));
   });
 
+  it("opens the Models & validation page, also from the old ML link", async () => {
+    window.location.hash = "#/ml";
+    renderWithProviders(<App />);
+    expect(await screen.findByRole("heading", { name: "How the models were built and tested" })).toBeInTheDocument();
+    expect(screen.getByText("No model results yet")).toBeInTheDocument();
+  });
+
   it("returns focus after the tour and lets Escape close only the export menu", async () => {
     renderWithProviders(<App />);
     await screen.findByText("99.3");
@@ -198,7 +200,7 @@ describe("App", () => {
     fireEvent.click(tourButton);
     expect(await screen.findByRole("dialog", { name: "Campus overview" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Export analysis" }));
-    const menuItem = await screen.findByRole("menuitem", { name: /Priority ranking/ });
+    const menuItem = await screen.findByRole("menuitem", { name: /Zone ranking/ });
     fireEvent.keyDown(menuItem, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Campus overview" })).toBeInTheDocument();

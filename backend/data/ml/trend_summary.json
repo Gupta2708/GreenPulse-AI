@@ -1,0 +1,113 @@
+{
+  "years": [
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+  ],
+  "cells": 403,
+  "alpha": 0.05,
+  "sentinel2": {
+    "no significant trend": 348,
+    "significant decline": 30,
+    "significant increase": 25
+  },
+  "sentinel2_fdr_significant_decline": 0,
+  "sentinel2_fdr_significant_increase": 0,
+  "expected_false_positives_at_alpha": 20.2,
+  "field_significance": {
+    "decline": {
+      "observed": 30,
+      "expected_by_chance": 10.1,
+      "binomial_p": 1.77518e-07
+    },
+    "increase": {
+      "observed": 25,
+      "expected_by_chance": 10.1,
+      "binomial_p": 3.99297e-05
+    }
+  },
+  "relative_to_campus": {
+    "no significant trend": 288,
+    "significant increase": 87,
+    "significant decline": 28
+  },
+  "endpoint_decline_cells": 101,
+  "endpoint_threshold": -0.1,
+  "endpoint_flags_confirmed_by_mk": 24,
+  "median_sen_slope_per_year": -0.00333,
+  "landsat": {
+    "years": [
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025
+    ],
+    "trend_counts": {
+      "no significant trend": 316,
+      "significant increase": 68,
+      "significant decline": 19
+    }
+  },
+  "sensor_agreement_2018_2025": {
+    "cells": 403,
+    "pearson_r": 0.838,
+    "spearman_rho": 0.846,
+    "slope_sign_agreement": 0.834
+  },
+  "confirmed_decline_cells": 29,
+  "by_zone": [
+    {
+      "zone_id": "Z01",
+      "cells": 103,
+      "significant_decline": 9,
+      "significant_increase": 6,
+      "endpoint_decline": 44,
+      "median_sen_slope": -0.01009
+    },
+    {
+      "zone_id": "Z02",
+      "cells": 82,
+      "significant_decline": 1,
+      "significant_increase": 4,
+      "endpoint_decline": 4,
+      "median_sen_slope": 0.00181
+    },
+    {
+      "zone_id": "Z03",
+      "cells": 59,
+      "significant_decline": 1,
+      "significant_increase": 4,
+      "endpoint_decline": 10,
+      "median_sen_slope": 0.0032
+    },
+    {
+      "zone_id": "Z04",
+      "cells": 90,
+      "significant_decline": 11,
+      "significant_increase": 4,
+      "endpoint_decline": 26,
+      "median_sen_slope": -0.00417
+    },
+    {
+      "zone_id": "Z05",
+      "cells": 69,
+      "significant_decline": 8,
+      "significant_increase": 7,
+      "endpoint_decline": 17,
+      "median_sen_slope": -0.00857
+    }
+  ]
+}

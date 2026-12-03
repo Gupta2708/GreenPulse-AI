@@ -5,7 +5,7 @@
  */
 import { VIEW_TITLES } from "../components/layout/navigation";
 import { LAYER_CONFIGS } from "../components/map/layerConfig";
-import { FACTORS } from "./constants";
+import { CRITERIA } from "./constants";
 import { scenarioMatchesOfficial, weightsToPercent } from "./scenario";
 
 export const MAX_MESSAGE_CHARS = 2000;
@@ -53,7 +53,7 @@ export function buildCopilotContext({
   const modified = Boolean(scenarioWeights) && Boolean(officialWeights) && !scenarioMatchesOfficial(scenarioWeights, officialWeights);
   const shared = view === "scenario" ? scenarioWeights ?? (officialWeights && weightsToPercent(officialWeights)) : modified ? scenarioWeights : null;
   if (shared) {
-    context.scenario_weights = Object.fromEntries(FACTORS.map((factor) => [factor.key, Number(shared[factor.key]) || 0]));
+    context.scenario_weights = Object.fromEntries(CRITERIA.map((criterion) => [criterion.key, Number(shared[criterion.key]) || 0]));
   }
   return context;
 }
@@ -73,15 +73,15 @@ export function contextChips(context, zoneNames = new Map()) {
   }
   if (context.compare_zone_ids?.length) chips.push({ key: "compare", label: `Comparing ${context.compare_zone_ids.join(", ")}` });
   if (context.air_quality_range_hours) chips.push({ key: "range", label: `Range ${context.air_quality_range_hours === 168 ? "7D" : `${context.air_quality_range_hours}H`}` });
-  if (context.scenario_weights) chips.push({ key: "scenario", label: "Scenario weights (experimental)", tone: "experimental" });
+  if (context.scenario_weights) chips.push({ key: "scenario", label: "Scenario weights (hypothetical)", tone: "experimental" });
   return chips;
 }
 
 const GENERAL_STARTERS = [
-  "Which campus zone has the highest environmental priority?",
+  "Which campus zone has the highest priority?",
+  "Which 50 m cells should be greened first?",
   "Explain the current vegetation trends.",
-  "Compare two campus zones.",
-  "How does the environmental priority score work?",
+  "How is the priority calculated?",
 ];
 
 /** Four clickable starter questions that follow the current page and selection. */
@@ -95,11 +95,13 @@ export function starterQuestions(context) {
   } else if (page === "trends") {
     specific = ["How has vegetation changed between 2018 and 2025?", "Why are Sentinel-2 and Landsat shown separately?"];
   } else if (page === "air-quality") {
-    specific = ["What is the PM2.5 level in the latest available data?", "Why is PM stress not an official AQI?"];
+    specific = ["What is the PM2.5 level in the latest available data?", "Does air quality affect the priority?"];
   } else if (page === "compare") {
-    specific = [context.compare_zone_ids?.length >= 2 ? `Compare ${context.compare_zone_ids.join(" and ")}.` : "Compare the North-West and South-West zones.", "Which factor explains the score gap?"];
+    specific = [context.compare_zone_ids?.length >= 2 ? `Compare ${context.compare_zone_ids.join(" and ")}.` : "Compare the North-West and South-West zones.", "Which criterion explains the priority gap?"];
   } else if (page === "scenario") {
-    specific = ["What changed in my Scenario Lab?", "How do hypothetical scores differ from official scores?"];
+    specific = ["What changed in my Scenario Lab?", "Where would 200 trees go in the planting plan?"];
+  } else if (page === "models") {
+    specific = ["How were the models validated?", "Is the cooling effect causal?"];
   } else if (page === "insights" || page === "report") {
     specific = ["What is the difference between NDVI and NDBI?", "Why shouldn't we use these results as proof of causation?"];
   } else if (zone) {

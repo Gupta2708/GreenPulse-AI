@@ -65,3 +65,9 @@ frontend/blob-report/
 
 # Local demo/export bundles (not project source)
 demo-output/
+
+# Notebook checkpoints and Colab export bundles (generated; never commit)
+.ipynb_checkpoints/
+greenpulse_ml_outputs*/
+greenpulse_ml_outputs*.zip
+*-colab-bundle*.zip
