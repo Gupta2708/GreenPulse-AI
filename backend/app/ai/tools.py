@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from .. import config, engine, ml_results
+from .. import air, config, engine, ml_results
 from ..data_loader import first_row_from_df, load_optional_dataset, load_required_dataset, records_from_df, zone_key
 from ..external_apis import get_environment_data
 from ..spatial import cell_feature_collection, cell_history_records, spatial_summary
@@ -34,9 +34,11 @@ LIMITATIONS = [
     "Land surface temperature has 100 m native resolution, so heat is smoothed at 50 m.",
     "NDVI green-cover thresholds are project-calibrated, not universal ecological classes.",
     "Dynamic World land cover is a supporting ~10 m indicator, not building-level ground truth.",
-    "PM2.5/PM10 are Open-Meteo/CAMS modelled regional estimates near one coordinate, not campus sensor readings; they do not affect priority.",
+    "PM2.5/PM10 'now' values are Open-Meteo/CAMS modelled regional estimates near one coordinate, not campus sensor readings; they do not affect priority.",
+    "The air-quality models (B1-B4) use daily PM2.5 at reference monitors in Punjab; fire shares are model attributions, not causal proof, and the next-day warning is tested on past data, not a live forecast.",
+    "PM2.5 removed by trees is a dry-deposition estimate with a wide low-high range, not a measurement.",
     "Sentinel-2 (seasonal) and Landsat (annual) are different sensors and are never merged.",
-    "No causal link between vegetation change and air quality is claimed or tested.",
+    "No causal link between vegetation change and campus air quality is claimed or tested.",
 ]
 CRITERION_LABELS = {criterion["key"]: criterion["label"] for criterion in engine.CRITERIA}
 
@@ -184,6 +186,11 @@ class ScenarioArgs(BaseModel):
 class PlanArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     trees: int | None = Field(default=None, ge=1, le=100_000)
+
+
+class StationArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    station: str | None = Field(default=None, max_length=40, pattern=r"^[A-Za-z .\-]+$")
 
 
 class MethodologyArgs(BaseModel):
@@ -548,6 +555,145 @@ def air_quality_context(snapshot: AnalysisSnapshot, _: NoArgs) -> ToolResult:
     return ToolResult(payload, evidence, facts)
 
 
+# ---------------------------------------------------------------- air-quality models (Part B, read-only results)
+
+AIR_SOURCE = "backend/data/ml/air_summary.json (python -m ml.air_models)"
+
+
+def _air_summary() -> dict[str, Any]:
+    summary = air.summary()
+    if summary.get("status") != "done":
+        raise ToolInputError("Air-quality model results are not available. They are produced offline by `python -m ml.air_models` in the backend folder.")
+    return summary
+
+
+def _air_evidence(key: str, label: str, detail: str, summary: dict[str, Any], source: str = AIR_SOURCE) -> list[dict[str, Any]]:
+    return [{"id": f"air-{key}", "label": label, "source": source, "detail": detail, "as_of": summary.get("generated_at")}]
+
+
+def _season_brief(station: str) -> dict[str, Any]:
+    data = air.season(station)
+    if data is None:
+        raise ToolInputError(f"Unknown or ambiguous monitor '{station}'. Use one of: {', '.join(air.stations())}.")
+    series = data.get("series") or []
+    threshold = data.get("threshold_ugm3") or air.UNHEALTHY_DEFAULT
+
+    def mean(key: str) -> float | None:
+        values = [row[key] for row in series if row.get(key) is not None]
+        return round(sum(values) / len(values), 1) if values else None
+
+    observed = [row["observed"] for row in series if row.get("observed") is not None]
+    return {"station": data.get("station"), "period": data.get("period"), "days": len(series),
+            "unhealthy_days_observed": sum(1 for value in observed if value > threshold), "threshold_ugm3": threshold,
+            "mean_observed_ugm3": mean("observed"), "mean_model_ugm3": mean("model"),
+            "mean_model_without_fires_ugm3": mean("model_without_fires"), "mean_fire_contribution_ugm3": mean("fire_contribution"),
+            "mean_cams_ugm3": mean("cams"), "note": data.get("note")}
+
+
+def air_quality_drivers(_: AnalysisSnapshot, args: StationArgs) -> ToolResult:
+    summary = _air_summary()
+    drivers = summary["drivers"]
+    fire = drivers.get("fire_contribution") or {}
+    payload = {
+        "level": "Model of daily PM2.5 at reference monitors in Punjab (regional context; not a priority criterion)",
+        "data": drivers.get("data"),
+        "fire_contribution_oct_nov": fire,
+        "fire_contribution_2026_unseen_season": drivers.get("fire_contribution_2026"),
+        "shap_share_by_group_oct_nov": drivers.get("shap_groups_oct_nov"),
+        "error_vs_baselines_mae_ugm3": drivers.get("baselines"),
+        "burning_seasons_where_model_beats_average": drivers.get("years_model_beats_average"),
+        "validation": drivers.get("validation"),
+        "limits": summary.get("limits"),
+        "priority_effect": summary.get("priority_effect"),
+    }
+    if args.station:
+        payload["season_2026"] = _season_brief(args.station)
+    share = fire.get("share_of_oct_nov_pm25")
+    facts = [
+        {"label": "Fire share of Oct-Nov PM2.5", "value": _fmt(share * 100 if share is not None else None, 0, "%"), "unit": "",
+         "detail": f"About {_fmt(fire.get('ugm3_all_stations'), 1)} µg/m³ (model estimate)", "source": "B1"},
+        {"label": "PM2.5 from fires, Patiala", "value": _fmt(fire.get("ugm3_patiala"), 1), "unit": "µg/m³", "detail": "Oct-Nov average (model estimate)", "source": "B1"},
+        {"label": "Weather share (SHAP)", "value": _fmt((drivers.get("shap_groups_oct_nov") or {}).get("weather", 0) * 100, 0, "%"), "unit": "", "source": "B1"},
+    ]
+    visual = {"type": "table", "title": "Daily PM2.5 model vs baselines (MAE, µg/m³)", "columns": ["Method", "All days", "Oct-Nov", "Unseen 2026"],
+              "rows": [[row["label"], _fmt(row.get("mae_all"), 1), _fmt(row.get("mae_oct_nov"), 1), _fmt(row.get("mae_2026_unseen"), 1)]
+                       for row in drivers.get("baselines") or []], "source": "B1"}
+    evidence = _air_evidence("drivers", "B1 · What drives daily PM2.5", "Gradient boosting, leave one year out; fire share = with vs without fire features", summary)
+    return ToolResult(payload, evidence, facts, visual)
+
+
+def fire_trend(_: AnalysisSnapshot, __: NoArgs) -> ToolResult:
+    summary = _air_summary()
+    trend = summary["fire_trend"]
+    change = trend.get("change_pct") or {}
+    payload = {
+        "finding": trend.get("finding"),
+        "stations": trend.get("stations"),
+        "change_2018_19_to_2025_26_pct": change,
+        "mann_kendall_and_sen_slope": trend.get("trends"),
+        "spearman_fires_vs_fire_contribution": trend.get("spearman_fires_vs_fire_contribution"),
+        "spearman_fires_vs_observed_pm25": trend.get("spearman_fires_vs_observed_pm25"),
+        "yearly_oct_nov_means": trend.get("yearly"),
+        "note": trend.get("note"),
+        "units": "PM2.5 in µg/m³; fires = MODIS detections per day within 200 km (or upwind); fire_part = model estimate of PM2.5 from fires",
+    }
+    facts = [
+        {"label": "Fires within 200 km", "value": _fmt(change.get("fires_200km"), 0, "%", signed=True), "unit": "", "detail": "2018-19 to 2025-26", "source": "B4"},
+        {"label": "PM2.5 from fires", "value": _fmt(change.get("fire_part"), 0, "%", signed=True), "unit": "", "detail": "Model estimate", "source": "B4"},
+        {"label": "Observed Oct-Nov PM2.5", "value": _fmt(change.get("observed_pm25"), 0, "%", signed=True), "unit": "", "detail": "Measured", "source": "B4"},
+    ]
+    visual = {"type": "table", "title": "October-November by year", "columns": ["Year", "Fires/day (200 km)", "PM2.5 from fires", "Other PM2.5", "Observed PM2.5"],
+              "rows": [[str(row.get("year")), _fmt(row.get("fires_200km"), 0), _fmt(row.get("fire_part"), 1), _fmt(row.get("non_fire_pm25"), 1), _fmt(row.get("observed_pm25"), 1)]
+                       for row in trend.get("yearly") or []], "source": "B4"}
+    evidence = _air_evidence("fire-trend", "B4 · Fewer crop fires, cleaner air?", "Mann-Kendall + Sen's slope on yearly Oct-Nov means, 4 CPCB monitors", summary)
+    return ToolResult(payload, evidence, facts, visual)
+
+
+def smoke_warning(_: AnalysisSnapshot, __: NoArgs) -> ToolResult:
+    summary = _air_summary()
+    warning = air.warning()
+    payload = {
+        "data_mode": "NOT a live forecast: model probabilities for the day after the latest day in the dataset",
+        "threshold_ugm3": warning.get("threshold_ugm3"),
+        "stations": warning.get("stations"),
+        "skill": warning.get("skill"),
+        "note": warning.get("note"),
+    }
+    facts = [{"label": f"{row['station_short']}: unhealthy next day", "value": _fmt((row.get("probability_unhealthy_next_day") or 0) * 100, 0, "%"), "unit": "",
+              "detail": row.get("date_label"), "source": "B2"} for row in (warning.get("stations") or [])[:4]]
+    skill = (warning.get("skill") or {}).get("all_years") or []
+    visual = {"type": "table", "title": "Next-day warning skill, all years", "columns": ["Method", "Hit rate", "False alarms", "F1"],
+              "rows": [[row["label"], _fmt(row.get("hit_rate"), 2), _fmt(row.get("false_alarm_ratio"), 2), _fmt(row.get("f1"), 2)] for row in skill], "source": "B2"}
+    evidence = _air_evidence("warning", "B2 · Next-day unhealthy-air warning", "Gradient-boosting classifier; tested with observed next-day weather", summary,
+                             source="backend/data/ml/air_warning_holdout_2026.csv and air_summary.json")
+    return ToolResult(payload, evidence, facts, visual)
+
+
+def tree_air_benefit(_: AnalysisSnapshot, __: NoArgs) -> ToolResult:
+    summary = _air_summary()
+    trees = summary["trees"]
+    campus, plan = trees.get("campus_kg_per_year") or {}, trees.get("plan_kg_per_year") or {}
+    payload = {
+        "level": "Physical ESTIMATE (dry deposition), not a measurement; wide low-high range",
+        "campus_tree_canopy_ha": trees.get("campus_canopy_ha"),
+        "patiala_mean_pm25_ugm3": trees.get("patiala_mean_pm25"),
+        "pm25_removed_by_campus_trees_kg_per_year": campus,
+        "planting_plan_new_canopy_m2": trees.get("plan_new_canopy_m2"),
+        "pm25_removed_by_planting_plan_kg_per_year": plan,
+        "assumptions": trees.get("assumptions"),
+        "interpretation": trees.get("interpretation"),
+        "priority_effect": summary.get("priority_effect"),
+    }
+    facts = [
+        {"label": "Removed by campus trees", "value": _fmt(campus.get("central"), 0), "unit": "kg/yr",
+         "detail": f"Estimate, range {_fmt(campus.get('low'), 0)}-{_fmt(campus.get('high'), 0)} kg", "source": "B3"},
+        {"label": "Added by the planting plan", "value": _fmt(plan.get("central"), 1), "unit": "kg/yr",
+         "detail": f"Estimate, range {_fmt(plan.get('low'), 1)}-{_fmt(plan.get('high'), 1)} kg", "source": "B3"},
+    ]
+    evidence = _air_evidence("trees", "B3 · PM2.5 removed by trees", "Deposition velocity x concentration x leaf area, minus resuspension", summary)
+    return ToolResult(payload, evidence, facts)
+
+
 CELL_FIELDS = [
     ("mean_ndvi", 4), ("green_cover_percent", 2), ("tree_percent", 2), ("grass_percent", 2), ("built_up_percent", 2),
     ("bare_land_percent", 2), ("potential_plantable_percent", 2), ("mean_ndbi", 4), ("mean_ndwi", 4),
@@ -801,8 +947,18 @@ TOOLS: dict[str, ToolSpec] = {
                      "unit": {"type": "string", "enum": ["zone", "cell"]},
                      "zone_id": _zone_param(ids),
                      "cell_id": {"type": "string", "description": "50 m cell ID such as C_12612,67168 (unit=cell only)."}}}),
-        ToolSpec("get_air_quality_context", "Latest modelled PM2.5/PM10 near campus (Open-Meteo/CAMS regional estimate): current values, 24-hour means and window, freshness and fetch time. Context only; it does not affect priority.",
+        ToolSpec("get_air_quality_context", "Right now: latest modelled PM2.5/PM10 near campus (Open-Meteo/CAMS modelled regional estimate, not a sensor): current values, 24-hour means and window, freshness and fetch time. Context only; it does not affect priority.",
                  "Fetching modelled air quality", NoArgs, air_quality_context, _no_params),
+        ToolSpec("get_air_quality_drivers", "Why October-November air is bad (model B1, daily PM2.5 at 24 Punjab monitors, 2018-2026): fire share of PM2.5 (model estimate, all monitors / Patiala / smoky days), SHAP share of weather, season, fires and location, and error against baselines. Optional station (Patiala, Ludhiana, Khanna, Mandi Gobindgarh) adds that monitor's unseen Oct-Nov 2026 season.",
+                 "Reading the air-quality drivers", StationArgs, air_quality_drivers,
+                 lambda _: {"type": "object", "properties": {"station": {"type": "string", "enum": ["Patiala", "Ludhiana", "Khanna", "Mandi Gobindgarh"],
+                                                                          "description": "CPCB monitor for the 2026 season summary."}}}),
+        ToolSpec("get_fire_trend", "Fewer crop fires, cleaner air? (model B4): Oct-Nov fires, PM2.5 from fires and other PM2.5 at 4 CPCB monitors for each year 2018-2026, percent changes, Mann-Kendall p-values and Sen's slopes.",
+                 "Reading the fire trend", NoArgs, fire_trend, _no_params),
+        ToolSpec("get_smoke_warning", "Next-day unhealthy-air warning (model B2, PM2.5 above 60 µg/m³): probability for each CPCB monitor on the latest day in the dataset (NOT a live forecast) and the warning's skill against 'same as today' and CAMS.",
+                 "Reading the smoke warning", NoArgs, smoke_warning, _no_params),
+        ToolSpec("get_tree_air_benefit", "PM2.5 removed by campus trees and by the planting plan (model B3): dry-deposition estimate with a low-central-high range. An estimate, not a measurement.",
+                 "Estimating the trees' air benefit", NoArgs, tree_air_benefit, _no_params),
         ToolSpec("get_spatial_cell_details", "Indicators of one 50 m grid cell (NDVI, NDBI, NDWI, land cover, plantable potential, NDVI change), its parent zone and its priority score and rank if it is scored.",
                  "Fetching 50 m cell details", CellArgs, cell_details,
                  lambda _: {"type": "object", "properties": {"cell_id": {"type": "string", "description": "Cell ID such as C_12612,67168."}}, "required": ["cell_id"]}),

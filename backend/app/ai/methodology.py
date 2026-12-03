@@ -115,8 +115,13 @@ STOPWORDS = {
 }
 SYNONYMS = {
     "pm": ["pm2.5", "pm10", "air", "open-meteo"],
-    "air": ["pm2.5", "pm10", "open-meteo"],
+    "air": ["pm2.5", "pm10", "open-meteo", "cpcb"],
     "aqi": ["pm", "air"],
+    "smoke": ["fires", "firms", "pm2.5"],
+    "fire": ["fires", "firms", "burning"],
+    "fires": ["firms", "burning", "pm2.5"],
+    "stubble": ["fires", "burning", "firms"],
+    "cpcb": ["monitors", "pm2.5"],
     "ndbi": ["built-up", "built"],
     "ndwi": ["water", "moisture"],
     "ndvi": ["vegetation", "sentinel-2"],
