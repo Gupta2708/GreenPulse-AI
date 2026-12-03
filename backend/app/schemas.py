@@ -14,4 +14,5 @@ class HealthResponse(BaseModel):
     version: str
     required_datasets_available: bool
     engine_available: bool
+    air_quality_models_available: bool = False
     datasets: dict[str, Any]
